@@ -60,9 +60,8 @@ llvm-debug: $(llvm_srcdir)
 	$(CMAKE) --build $(llvm_debug_wrkdir) -j$(LLVM_JOBS) --target install
 
 ifeq ($(CRYPDOM_ENABLE_OPENSBI),1)
-OPENSBI_EXTRA_ARGS := PLATFORM_RISCV_ISA=rv64gc_xcrypdom0p1 CRYPDOM=y \
-	firmware-cflags-y="-menable-experimental-extensions -Wno-error=incompatible-pointer-types-discards-qualifiers" \
-	firmware-asflags-y="-menable-experimental-extensions"
+OPENSBI_EXTRA_ARGS := CRYPDOM=y \
+	firmware-cflags-y="-Wno-error=incompatible-pointer-types-discards-qualifiers"
 else
 OPENSBI_EXTRA_ARGS := \
 	firmware-cflags-y="-Wno-error=incompatible-pointer-types-discards-qualifiers"
