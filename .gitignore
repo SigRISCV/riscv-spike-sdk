@@ -1,21 +1,16 @@
-# IDE
-.vscode/**/
-!.vscode/tasks.json
-!.vscode/launch.json
+# Build artifacts & generated images
+/build/
+/toolchain/
+/rootfs/
+/m5out*
+/report/
 
-.idea/
-
-
-# toolchian
-build/
-toolchain/
-rootfs/
-
-
-# clangd
-compile_commands.json
-.cache/
-
-
-# debug
-log
+# Editor / Python / misc
+__pycache__/
+*.pyc
+*.o
+*.a
+*.so
+*.log
+a.out
+.vscode/
