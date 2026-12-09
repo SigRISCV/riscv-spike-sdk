@@ -64,6 +64,14 @@ static void *cd_pthread_trampoline(void *raw_idx) {
     return (void *)(idx + 1U);
 }
 
+__attribute__((constructor))
+static void cd_pthread_main_tp_init(void) {
+    /* libthr's _libpthread_init() reallocates the main thread TCB and clears
+     * SR[tp]; re-tag tp before main() runs so TLS works even if main() does
+     * not call __crypdom_wrap_argv(). */
+    __asm__ __volatile__(".insn r 0x5b, 0, 0, tp, tp, x0" : : : "memory");
+}
+
 __attribute__((weak))
 int pthread_create(pthread_t *thread, const pthread_attr_t *attr,
                    void *(*start_routine)(void *), void *arg) {
