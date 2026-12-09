@@ -68,15 +68,22 @@ def run_boot_test(qemu_bin, bios, kernel, rootfs_img, bench_img, cpu, extra_args
                     state = "wait_prompt"
                     buf = b""
                 elif state == "wait_prompt" and (b"\n# " in buf or buf.endswith(b"# ")):
-                    os.write(master_fd, f"{cmd}; echo __CRYPDOM_BOOT_OK__\n".encode())
+                    os.write(
+                        master_fd,
+                        f'({cmd}); printf "\\n__CRYPDOM_""CMD_RC=%d__\\n" "$?"\n'.encode(),
+                    )
                     state = "wait_cmd"
                     buf = b""
-                elif state == "wait_cmd" and b"__CRYPDOM_BOOT_OK__" in buf:
-                    exit_code = 0
-                    os.write(master_fd, b"halt -p\n")
-                    state = "halting"
-                    time.sleep(0.5)
-                    break
+                elif state == "wait_cmd" and b"__CRYPDOM_CMD_RC=" in buf:
+                    idx = buf.find(b"__CRYPDOM_CMD_RC=")
+                    tail = buf[idx + len(b"__CRYPDOM_CMD_RC="):]
+                    if b"__" in tail:
+                        rc_str = tail.split(b"__", 1)[0]
+                        exit_code = 0 if rc_str == b"0" else 1
+                        os.write(master_fd, b"halt -p\n")
+                        state = "halting"
+                        time.sleep(0.5)
+                        break
 
             if proc.poll() is not None:
                 break

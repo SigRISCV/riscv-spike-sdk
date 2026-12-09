@@ -190,7 +190,7 @@ All CrypDom instructions live exclusively inside RISC-V reserved custom opcodes 
 ## 7. ELF & Dynamic Linker (`PT_RISCV_CRYPDOM`) Metadata Format
 
 - Program header type: `PT_RISCV_CRYPDOM = 0x70000010` (in `PT_LOPROC..PT_HIPROC`).
-- Auxiliary vector entry: `AT_CRYPDOM_HEADER = 38` (FreeBSD `sys/riscv/include/elf.h`).
+- Auxiliary vector entry: `AT_CRYPDOM_HEADER = 40` (FreeBSD `sys/sys/elf_common.h`, `AT_COUNT = 41`).
 - Header struct `crypdom_header_t` (all offsets relative to header VA, PIE-safe):
   - `uint32_t magic` (`0x4D445243` = `"CRDM"`), `uint32_t version` (`1`)
   - `uint64_t id_count` (total unique global logical Object Domain IDs across linked `.o`s)
