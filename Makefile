@@ -20,6 +20,7 @@ wrkdir := $(CURDIR)/build
 scriptdir := $(topdir)/scripts
 benchdir := $(topdir)/benchmark
 toolchain_dest := $(CURDIR)/toolchain
+freebsd_rootfs := $(topdir)/rootfs/freebsd_sysroot
 
 RAW_ISA := rv64imafdc_zifencei_zicsr
 RAW_ABI := lp64d

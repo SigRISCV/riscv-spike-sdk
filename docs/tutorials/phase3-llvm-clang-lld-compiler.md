@@ -60,10 +60,11 @@
 真实 C 程序（SPEC2006、Nginx、SQLite、Git）会大量引用 FreeBSD 系统头文件里的结构体和全局符号（`FILE *stdout`、`struct sigaction`、`struct iovec`、`optarg`、`environ`）。如果把 `struct sigaction` 里的指针字段加密，传给未插桩的 `libc` `sigaction()` 时就会读到密文而崩溃。
 
 我们的解决方案位于 `clang/include/clang/AST/CrypDomUtils.h` 与 `clang/lib/CodeGen/CGCrypDom.cpp`：
-1. **自动 `__raw` 判定**：
-   - 未定义的外部函数（非 `libcrypdom` 白名单 `qsort`/`bsearch`/`getopt`/`getopt_long`/`pthread_create`/`pthread_join`）自动贴 `"crypdom-raw"`，调用端走 `SWITCHS`；
-   - 未定义的外部全局变量（`stdout`/`stderr`/`optarg`/`environ`）自动视为 `__raw`，访问用普通 `ld`/`sd`；
-   - **定义在系统头文件中的 `RecordDecl`**（通过 `SourceManager::isInSystemHeader` 判定）自动视为 `__raw` 结构体，其内部成员与 `libc`/内核 ABI 保持 100% 二进制兼容；
+1. **系统头文件自动 `__raw` 判定（不误伤用户跨 TU 符号）**：
+   - 仅当未定义的外部函数声明位于**系统头文件**（`SourceManager::isInSystemHeader`）且不在 `libcrypdom` 白名单（`qsort`/`bsearch`/`getopt`/`getopt_long`/`pthread_create`/`pthread_join`）时，才自动贴 `"crypdom-raw"` 走 `SWITCHS`；用户工程自身头文件中的跨 TU `extern` 函数保持普通 CrypDom 调用；
+   - 同理，仅当未定义的外部全局变量声明位于**系统头文件**（如 `stdout`/`stderr`/`optarg`/`environ`）时自动视为 `__raw`（普通 `ld`/`sd`）；用户工程跨 TU `extern` 全局变量仍走 `.crypdom_got` 加密保护；
+   - **定义在系统头文件中的 `RecordDecl`** 自动视为 `__raw` 结构体，与 `libc`/内核 ABI 100% 二进制兼容；
+   - **安全与性能原则**：若后续真实基准中出现"用户自实现覆写系统头文件符号"或"非系统路径的未插桩三方库"，绝不在链接期做可能破坏 OID 绑定的激进改写，而是以零运行时开销的显式 `__raw`/白名单或 LLD 链接期硬检查守住安全与性能底线。
 2. **无缝衔接 `EarlyLower` Step 3 & Step 3.5**：
    - 从 `__raw` 全局变量加载出来的非空指针（如 `FILE *f = stderr;`）自动走一次非空 `setoid`，使其可以直接存入 CrypDom 局部变量或结构体（`sf.c` 要求 `V==1`）；
    - 调用 `__raw` 库函数返回子指针（如 `strchr(buf, ':')`、`strstr`、`memchr`、`fgets`、`strcpy`）时，用 **2 条 ALU 指令** 继承 `arg0` 的原始 OID，而不是盲目 `setoid` 分配新 OID：
