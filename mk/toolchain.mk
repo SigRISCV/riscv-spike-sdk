@@ -25,7 +25,7 @@ gdb_cross_wrkdir := $(wrkdir)/gdb-cross
 gdb_native := $(toolchain_dest)/bin/gdb
 gdb_cross := $(freebsd_usr_local)/bin/gdb
 
-.PHONY: llvm llvm-debug fw_image gdb-native gmp-cross mpfr-cross gdb-cross
+.PHONY: llvm llvm-debug libcrypdom fw_image gdb-native gmp-cross mpfr-cross gdb-cross
 
 llvm $(toolchain_dest)/bin/clang: $(llvm_srcdir)
 	mkdir -p $(llvm_wrkdir) $(toolchain_dest)
@@ -113,7 +113,7 @@ ifeq ($(MODE),raw)
 LLVM_CROSS_CFLAGS := $(LLVM_CROSS_RAWCFLAGS)
 else ifeq ($(MODE),crypdom)
 LLVM_CROSS_CFLAGS := $(LLVM_CROSS_BASE_CFLAGS) -march=$(CRYPDOM_ISA) -mabi=$(CRYPDOM_ABI) \
-	-fcrypdom \
+	-mcrypdom \
 	-mcrypdom-spill=$(CRYPDOM_SPILL) \
 	-mcrypdom-protect-data=$(CRYPDOM_PROTECT_DATA) \
 	-mcrypdom-fid-mode=$(CRYPDOM_FID_MODE)
@@ -142,6 +142,36 @@ LLVM_CROSS_COMPILE_ARGS := CC='$(toolchain_dest)/bin/clang $(LLVM_CROSS_RAWCFLAG
 	CFLAGS='$(LLVM_CROSS_RAWCFLAGS) $(LLVM_CROSS_NOWARN)' \
 	CXXFLAGS='$(LLVM_CROSS_RAWCFLAGS) $(LLVM_CROSS_NOWARN)' \
 	LDFLAGS='$(LLVM_CROSS_RAWLDFLAGS)'
+
+libcrypdom_srcdir := $(topdir)/runtime/libcrypdom
+libcrypdom_wrkdir := $(wrkdir)/libcrypdom
+libcrypdom_lib = $(freebsd_rootfs)/usr/lib/libcrypdom.a
+libcrypdom_fidoff_lib = $(freebsd_rootfs)/usr/lib/libcrypdom_fidoff.a
+
+libcrypdom: $(wildcard $(libcrypdom_srcdir)/*.c) $(toolchain_dest)/bin/clang
+	mkdir -p $(libcrypdom_wrkdir) $(libcrypdom_wrkdir)/fidoff $(freebsd_rootfs)/usr/lib
+	for f in crypdom_rt qsort bsearch getopt pthread_wrap; do \
+		$(toolchain_dest)/bin/clang --target=riscv64-unknown-freebsd16.0 \
+			--sysroot=$(freebsd_rootfs) -mcrypdom -O2 -Wall -Wextra \
+			-c $(libcrypdom_srcdir)/$$f.c -o $(libcrypdom_wrkdir)/$$f.o; \
+		$(toolchain_dest)/bin/clang --target=riscv64-unknown-freebsd16.0 \
+			--sysroot=$(freebsd_rootfs) -mcrypdom -mcrypdom-fid-mode=off -O2 -Wall -Wextra \
+			-c $(libcrypdom_srcdir)/$$f.c -o $(libcrypdom_wrkdir)/fidoff/$$f.o; \
+	done
+	rm -f $(libcrypdom_lib) $(libcrypdom_fidoff_lib)
+	$(toolchain_dest)/bin/llvm-ar rcs $(libcrypdom_lib) \
+		$(libcrypdom_wrkdir)/crypdom_rt.o \
+		$(libcrypdom_wrkdir)/qsort.o \
+		$(libcrypdom_wrkdir)/bsearch.o \
+		$(libcrypdom_wrkdir)/getopt.o \
+		$(libcrypdom_wrkdir)/pthread_wrap.o
+	$(toolchain_dest)/bin/llvm-ar rcs $(libcrypdom_fidoff_lib) \
+		$(libcrypdom_wrkdir)/fidoff/crypdom_rt.o \
+		$(libcrypdom_wrkdir)/fidoff/qsort.o \
+		$(libcrypdom_wrkdir)/fidoff/bsearch.o \
+		$(libcrypdom_wrkdir)/fidoff/getopt.o \
+		$(libcrypdom_wrkdir)/fidoff/pthread_wrap.o
+	touch $(freebsd_change_flag)
 
 gmp-cross $(gmp_lib): $(gmp_srcdir) $(freebsd_distribution_done)
 	mkdir -p $(gmp_wrkdir)
