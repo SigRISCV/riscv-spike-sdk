@@ -7,10 +7,22 @@
  * libthr's _libpthread_init() reallocated TCB and cleared SR[tp] to V==0. */
 extern int pthread_self(void) __attribute__((weak));
 
+/* Raw libc environ (unencrypted pointer array owned by crt1/libc). */
+extern __raw char **environ;
+
+/* CrypDom-protected mirror of environ for CrypDom user code (redirected from
+ * extern char **environ by RISCVCrypDomLateLower). */
+char **__crypdom_environ = NULL;
+static int cd_environ_inited = 0;
+
 static void cd_ensure_tp_oid(void) {
     if (pthread_self != NULL) {
         __asm__ __volatile__(".insn r 0x5b, 0, 0, tp, tp, x0" : : : "memory");
     }
+}
+
+__raw static char **cd_read_libc_environ(void) {
+    return environ;
 }
 
 __raw static char *cd_read_raw_strptr(char * const *arr, size_t idx) {
@@ -26,22 +38,6 @@ __raw static size_t cd_count_raw_strv(char * const *arr) {
     return n;
 }
 
-char **__crypdom_wrap_argv(int argc, char **raw_argv) {
-    cd_ensure_tp_oid();
-    if (!raw_argv || argc < 0)
-        return NULL;
-    size_t n = (size_t)argc;
-    char **cd_argv = (char **)malloc((n + 1) * sizeof(char *));
-    if (!cd_argv)
-        return NULL;
-    for (size_t i = 0; i < n; i++) {
-        char *raw_s = cd_read_raw_strptr(raw_argv, i);
-        cd_argv[i] = raw_s ? strdup(raw_s) : NULL;
-    }
-    cd_argv[n] = NULL;
-    return cd_argv;
-}
-
 char **__crypdom_wrap_envp(char **raw_envp) {
     if (!raw_envp)
         return NULL;
@@ -55,4 +51,29 @@ char **__crypdom_wrap_envp(char **raw_envp) {
     }
     cd_envp[n] = NULL;
     return cd_envp;
+}
+
+__attribute__((constructor))
+static void __crypdom_init_environ(void) {
+    cd_ensure_tp_oid();
+    if (!cd_environ_inited) {
+        cd_environ_inited = 1;
+        __crypdom_environ = __crypdom_wrap_envp(cd_read_libc_environ());
+    }
+}
+
+char **__crypdom_wrap_argv(int argc, char **raw_argv) {
+    __crypdom_init_environ();
+    if (!raw_argv || argc < 0)
+        return NULL;
+    size_t n = (size_t)argc;
+    char **cd_argv = (char **)malloc((n + 1) * sizeof(char *));
+    if (!cd_argv)
+        return NULL;
+    for (size_t i = 0; i < n; i++) {
+        char *raw_s = cd_read_raw_strptr(raw_argv, i);
+        cd_argv[i] = raw_s ? strdup(raw_s) : NULL;
+    }
+    cd_argv[n] = NULL;
+    return cd_argv;
 }

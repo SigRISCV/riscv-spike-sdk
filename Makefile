@@ -34,6 +34,7 @@ include $(topdir)/mk/toolchain.mk
 include $(topdir)/mk/freebsd.mk
 include $(topdir)/mk/simulators.mk
 include $(topdir)/mk/benchmarks.mk
+include $(topdir)/mk/spec2006.mk
 
 .PHONY: help clean mrproper
 help:

@@ -150,7 +150,7 @@ libcrypdom_fidoff_lib = $(freebsd_rootfs)/usr/lib/libcrypdom_fidoff.a
 
 libcrypdom: $(wildcard $(libcrypdom_srcdir)/*.c) $(toolchain_dest)/bin/clang
 	mkdir -p $(libcrypdom_wrkdir) $(libcrypdom_wrkdir)/fidoff $(freebsd_rootfs)/usr/lib
-	for f in crypdom_rt qsort bsearch getopt pthread_wrap; do \
+	for f in crypdom_rt qsort bsearch getopt pthread_wrap vprintf_wrap strto_wrap; do \
 		$(toolchain_dest)/bin/clang --target=riscv64-unknown-freebsd16.0 \
 			--sysroot=$(freebsd_rootfs) -mcrypdom -O2 -Wall -Wextra \
 			-c $(libcrypdom_srcdir)/$$f.c -o $(libcrypdom_wrkdir)/$$f.o; \
@@ -164,13 +164,17 @@ libcrypdom: $(wildcard $(libcrypdom_srcdir)/*.c) $(toolchain_dest)/bin/clang
 		$(libcrypdom_wrkdir)/qsort.o \
 		$(libcrypdom_wrkdir)/bsearch.o \
 		$(libcrypdom_wrkdir)/getopt.o \
-		$(libcrypdom_wrkdir)/pthread_wrap.o
+		$(libcrypdom_wrkdir)/pthread_wrap.o \
+		$(libcrypdom_wrkdir)/vprintf_wrap.o \
+	$(libcrypdom_wrkdir)/strto_wrap.o
 	$(toolchain_dest)/bin/llvm-ar rcs $(libcrypdom_fidoff_lib) \
 		$(libcrypdom_wrkdir)/fidoff/crypdom_rt.o \
 		$(libcrypdom_wrkdir)/fidoff/qsort.o \
 		$(libcrypdom_wrkdir)/fidoff/bsearch.o \
 		$(libcrypdom_wrkdir)/fidoff/getopt.o \
-		$(libcrypdom_wrkdir)/fidoff/pthread_wrap.o
+		$(libcrypdom_wrkdir)/fidoff/pthread_wrap.o \
+		$(libcrypdom_wrkdir)/fidoff/vprintf_wrap.o \
+	$(libcrypdom_wrkdir)/fidoff/strto_wrap.o
 	touch $(freebsd_change_flag)
 
 gmp-cross $(gmp_lib): $(gmp_srcdir) $(freebsd_distribution_done)
