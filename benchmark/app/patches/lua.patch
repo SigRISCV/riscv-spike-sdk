@@ -1,0 +1,258 @@
+diff --git a/lcode.c b/lcode.c
+index 3f78370..7f197e4 100644
+--- a/lcode.c
++++ b/lcode.c
+@@ -561,7 +561,17 @@ static int addk (FuncState *fs, TValue *key, TValue *v) {
+      table has no metatable, so it does not need to invalidate cache */
+   setivalue(&val, k);
+   luaH_finishset(L, fs->ls->h, key, idx, &val);
+-  luaM_growvector(L, f->k, k, f->sizek, TValue, MAXARG_Ax, "constants");
++  if (k + 1 > f->sizek) {
++    int oldsz_k = f->sizek;
++    int newsz_k = oldsz_k >= MAXARG_Ax / 2 ? MAXARG_Ax : (oldsz_k * 2 < 4 ? 4 : oldsz_k * 2);
++    TValue *nk = luaM_newvector(L, newsz_k, TValue);
++    if (f->k != NULL) {
++      for (int ik = 0; ik < oldsz_k; ik++) setobj(L, &nk[ik], &f->k[ik]);
++      luaM_freearray(L, f->k, oldsz_k);
++    }
++    f->k = nk;
++    f->sizek = newsz_k;
++  }
+   while (oldsize < f->sizek) setnilvalue(&f->k[oldsize++]);
+   setobj(L, &f->k[k], v);
+   fs->nk++;
+diff --git a/ldo.c b/ldo.c
+index c92573d..f9933ca 100644
+--- a/ldo.c
++++ b/ldo.c
+@@ -224,8 +224,15 @@ int luaD_reallocstack (lua_State *L, int newsize, int raiseerror) {
+   lua_assert(newsize <= LUAI_MAXSTACK || newsize == ERRORSTACKSIZE);
+   relstack(L);  /* change pointers to offsets */
+   G(L)->gcstopem = 1;  /* stop emergency collection */
+-  newstack = luaM_reallocvector(L, L->stack.p, oldsize + EXTRA_STACK,
+-                                   newsize + EXTRA_STACK, StackValue);
++  newstack = (StackValue *)luaM_malloc_(L, (size_t)(newsize + EXTRA_STACK) * sizeof(StackValue), 0);
++  if (newstack != NULL && L->stack.p != NULL) {
++    int lim = (oldsize < newsize ? oldsize : newsize) + EXTRA_STACK;
++    for (int k = 0; k < lim; k++) {
++      setobjs2s(L, newstack + k, L->stack.p + k);
++      newstack[k].tbclist.delta = L->stack.p[k].tbclist.delta;
++    }
++    luaM_freearray(L, L->stack.p, oldsize + EXTRA_STACK);
++  }
+   G(L)->gcstopem = oldgcstop;  /* restore emergency collection */
+   if (l_unlikely(newstack == NULL)) {  /* reallocation failed? */
+     correctstack(L);  /* change offsets back to pointers */
+diff --git a/lmem.h b/lmem.h
+index 8c75a44..7659114 100644
+--- a/lmem.h
++++ b/lmem.h
+@@ -64,15 +64,47 @@
+ #define luaM_newobject(L,tag,s)	luaM_malloc_(L, (s), tag)
+ 
+ #define luaM_growvector(L,v,nelems,size,t,limit,e) \
+-	((v)=cast(t *, luaM_growaux_(L,v,nelems,&(size),sizeof(t), \
+-                         luaM_limitN(limit,t),e)))
++  do { \
++    if ((nelems) + 1 > (size)) { \
++      int oldsz__ = (size); \
++      int lim__ = luaM_limitN(limit, t); \
++      int newsz__; \
++      if (oldsz__ >= lim__ / 2) { \
++        if (oldsz__ >= lim__) luaG_runerror(L, "too many %s (limit is %d)", (e), lim__); \
++        newsz__ = lim__; \
++      } else { \
++        newsz__ = oldsz__ * 2; \
++        if (newsz__ < 4) newsz__ = 4; \
++      } \
++      t *nv__ = luaM_newvector(L, newsz__, t); \
++      if ((v) != NULL) { \
++        for (int i__ = 0; i__ < oldsz__; i__++) nv__[i__] = (v)[i__]; \
++        luaM_freearray(L, (v), oldsz__); \
++      } \
++      (v) = nv__; \
++      (size) = newsz__; \
++    } \
++  } while (0)
+ 
+ #define luaM_reallocvector(L, v,oldn,n,t) \
+    (cast(t *, luaM_realloc_(L, v, cast_sizet(oldn) * sizeof(t), \
+                                   cast_sizet(n) * sizeof(t))))
+ 
+ #define luaM_shrinkvector(L,v,size,fs,t) \
+-   ((v)=cast(t *, luaM_shrinkvector_(L, v, &(size), fs, sizeof(t))))
++  do { \
++    int oldsz__ = (size); \
++    int newsz__ = (fs); \
++    if (newsz__ != oldsz__) { \
++      t *nv__ = newsz__ ? luaM_newvector(L, newsz__, t) : NULL; \
++      if ((v) != NULL && nv__ != NULL) { \
++        int lim__ = oldsz__ < newsz__ ? oldsz__ : newsz__; \
++        for (int i__ = 0; i__ < lim__; i__++) nv__[i__] = (v)[i__]; \
++      } \
++      if ((v) != NULL) luaM_freearray(L, (v), oldsz__); \
++      (v) = nv__; \
++      (size) = newsz__; \
++    } \
++  } while (0)
+ 
+ LUAI_FUNC l_noret luaM_toobig (lua_State *L);
+ 
+diff --git a/lobject.h b/lobject.h
+index 980e42f..a847b66 100644
+--- a/lobject.h
++++ b/lobject.h
+@@ -115,9 +115,17 @@ typedef struct TValue {
+ 
+ 
+ /* main macro to copy values (from 'obj2' to 'obj1') */
++static l_inline void lua_crypdom_copy_val (Value *dst, const Value *src, lu_byte tt) {
++  if (tt & (1 << 6)) dst->gc = src->gc;
++  else if ((tt & 0x0f) == LUA_TLIGHTUSERDATA) dst->p = src->p;
++  else if (tt == (LUA_TFUNCTION | (1 << 4))) dst->f = src->f;
++  else dst->i = src->i;
++}
++
+ #define setobj(L,obj1,obj2) \
+ 	{ TValue *io1=(obj1); const TValue *io2=(obj2); \
+-          io1->value_ = io2->value_; settt_(io1, io2->tt_); \
++          lu_byte tt_ = io2->tt_; \
++          lua_crypdom_copy_val(&io1->value_, &io2->value_, tt_); settt_(io1, tt_); \
+ 	  checkliveness(L,io1); lua_assert(!isnonstrictnil(io1)); }
+ 
+ /*
+@@ -710,14 +718,16 @@ typedef union Node {
+ /* copy a value into a key */
+ #define setnodekey(L,node,obj) \
+ 	{ Node *n_=(node); const TValue *io_=(obj); \
+-	  n_->u.key_val = io_->value_; n_->u.key_tt = io_->tt_; \
++	  lu_byte tt_ = io_->tt_; \
++	  lua_crypdom_copy_val(&n_->u.key_val, &io_->value_, tt_); n_->u.key_tt = tt_; \
+ 	  checkliveness(L,io_); }
+ 
+ 
+ /* copy a value from a key */
+ #define getnodekey(L,obj,node) \
+ 	{ TValue *io_=(obj); const Node *n_=(node); \
+-	  io_->value_ = n_->u.key_val; io_->tt_ = n_->u.key_tt; \
++	  lu_byte tt_ = n_->u.key_tt; \
++	  lua_crypdom_copy_val(&io_->value_, &n_->u.key_val, tt_); io_->tt_ = tt_; \
+ 	  checkliveness(L,io_); }
+ 
+ 
+diff --git a/lparser.c b/lparser.c
+index 1ac8299..1250ad1 100644
+--- a/lparser.c
++++ b/lparser.c
+@@ -197,8 +197,24 @@ static int new_localvar (LexState *ls, TString *name) {
+   Vardesc *var;
+   checklimit(fs, dyd->actvar.n + 1 - fs->firstlocal,
+                  MAXVARS, "local variables");
+-  luaM_growvector(L, dyd->actvar.arr, dyd->actvar.n + 1,
+-                  dyd->actvar.size, Vardesc, SHRT_MAX, "local variables");
++  if (dyd->actvar.n + 2 > dyd->actvar.size) {
++    int oldsz_v = dyd->actvar.size;
++    int newsz_v = oldsz_v >= SHRT_MAX / 2 ? SHRT_MAX : (oldsz_v * 2 < 4 ? 4 : oldsz_v * 2);
++    Vardesc *nv = luaM_newvector(L, newsz_v, Vardesc);
++    if (dyd->actvar.arr != NULL) {
++      for (int iv = 0; iv < dyd->actvar.n; iv++) {
++        if (dyd->actvar.arr[iv].vd.kind == RDKCTC)
++          setobj(L, &nv[iv].k, &dyd->actvar.arr[iv].k);
++        nv[iv].vd.kind = dyd->actvar.arr[iv].vd.kind;
++        nv[iv].vd.ridx = dyd->actvar.arr[iv].vd.ridx;
++        nv[iv].vd.pidx = dyd->actvar.arr[iv].vd.pidx;
++        nv[iv].vd.name = dyd->actvar.arr[iv].vd.name;
++      }
++      luaM_freearray(L, dyd->actvar.arr, oldsz_v);
++    }
++    dyd->actvar.arr = nv;
++    dyd->actvar.size = newsz_v;
++  }
+   var = &dyd->actvar.arr[dyd->actvar.n++];
+   var->vd.kind = VDKREG;  /* default */
+   var->vd.name = name;
+@@ -765,7 +781,15 @@ static void close_func (LexState *ls) {
+   luaM_shrinkvector(L, f->lineinfo, f->sizelineinfo, fs->pc, ls_byte);
+   luaM_shrinkvector(L, f->abslineinfo, f->sizeabslineinfo,
+                        fs->nabslineinfo, AbsLineInfo);
+-  luaM_shrinkvector(L, f->k, f->sizek, fs->nk, TValue);
++  if (fs->nk != f->sizek) {
++    TValue *nk = fs->nk ? luaM_newvector(L, fs->nk, TValue) : NULL;
++    if (f->k != NULL && nk != NULL) {
++      for (int ik = 0; ik < fs->nk; ik++) setobj(L, &nk[ik], &f->k[ik]);
++    }
++    if (f->k != NULL) luaM_freearray(L, f->k, f->sizek);
++    f->k = nk;
++    f->sizek = fs->nk;
++  }
+   luaM_shrinkvector(L, f->p, f->sizep, fs->np, Proto *);
+   luaM_shrinkvector(L, f->locvars, f->sizelocvars, fs->ndebugvars, LocVar);
+   luaM_shrinkvector(L, f->upvalues, f->sizeupvalues, fs->nups, Upvaldesc);
+diff --git a/lstring.c b/lstring.c
+index 9775735..2943731 100644
+--- a/lstring.c
++++ b/lstring.c
+@@ -88,7 +88,14 @@ void luaS_resize (lua_State *L, int nsize) {
+   TString **newvect;
+   if (nsize < osize)  /* shrinking table? */
+     tablerehash(tb->hash, osize, nsize);  /* depopulate shrinking part */
+-  newvect = luaM_reallocvector(L, tb->hash, osize, nsize, TString*);
++  newvect = nsize ? (TString **)luaM_malloc_(L, (size_t)nsize * sizeof(TString *), 0) : NULL;
++  if (newvect != NULL && tb->hash != NULL) {
++    int lim = osize < nsize ? osize : nsize;
++    for (int k = 0; k < lim; k++)
++      newvect[k] = tb->hash[k];
++  }
++  if (newvect != NULL || nsize == 0)
++    luaM_freearray(L, tb->hash, osize);
+   if (l_unlikely(newvect == NULL)) {  /* reallocation failed? */
+     if (nsize < osize)  /* was it shrinking table? */
+       tablerehash(tb->hash, nsize, osize);  /* restore to original size */
+diff --git a/ltable.c b/ltable.c
+index 3353c04..bb3534e 100644
+--- a/ltable.c
++++ b/ltable.c
+@@ -570,7 +570,14 @@ void luaH_resize (lua_State *L, Table *t, unsigned int newasize,
+     exchangehashpart(t, &newt);  /* and hash (in case of errors) */
+   }
+   /* allocate new array */
+-  newarray = luaM_reallocvector(L, t->array, oldasize, newasize, TValue);
++  newarray = newasize ? luaM_newvectorchecked(L, newasize, TValue) : NULL;
++  if (newarray != NULL && t->array != NULL) {
++    unsigned int lim = oldasize < newasize ? oldasize : newasize;
++    for (unsigned int k = 0; k < lim; k++)
++      setobj2t(L, &newarray[k], &t->array[k]);
++  }
++  if (newarray != NULL || newasize == 0)
++    luaM_freearray(L, t->array, oldasize);
+   if (l_unlikely(newarray == NULL && newasize > 0)) {  /* allocation failed? */
+     freehash(L, &newt);  /* release new hash part */
+     luaM_error(L);  /* raise error (with array unchanged) */
+@@ -697,7 +704,13 @@ static void luaH_newkey (lua_State *L, Table *t, const TValue *key,
+       while (othern + gnext(othern) != mp)  /* find previous */
+         othern += gnext(othern);
+       gnext(othern) = cast_int(f - othern);  /* rechain to point to 'f' */
+-      *f = *mp;  /* copy colliding node into free pos. (mp->next also goes) */
++      { /* CrypDom EA-safe Node copy (tagged value + tagged key + next) */
++        TValue tk_;
++        setobj(L, gval(f), gval(mp));
++        getnodekey(L, &tk_, mp);
++        setnodekey(L, f, &tk_);
++        gnext(f) = gnext(mp);
++      }
+       if (gnext(mp) != 0) {
+         gnext(f) += cast_int(mp - f);  /* correct 'next' */
+         gnext(mp) = 0;  /* now 'mp' is free */
+diff --git a/lvm.c b/lvm.c
+index 7023a04..04803f1 100644
+--- a/lvm.c
++++ b/lvm.c
+@@ -1828,7 +1828,7 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
+            these values (starting at 'ra + 4')
+         */
+         /* push function, state, and control variable */
+-        memcpy(ra + 4, ra, 3 * sizeof(*ra));
++        { int mi_; for (mi_ = 0; mi_ < 3; mi_++) setobjs2s(L, ra + 4 + mi_, ra + mi_); }
+         L->top.p = ra + 4 + 3;
+         ProtectNT(luaD_call(L, ra + 4, GETARG_C(i)));  /* do the call */
+         updatestack(ci);  /* stack may have changed */

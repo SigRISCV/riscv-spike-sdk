@@ -1,0 +1,77 @@
+diff --git a/src/jv.h b/src/jv.h
+index 083509e..9043379 100644
+--- a/src/jv.h
++++ b/src/jv.h
+@@ -36,7 +36,7 @@ typedef struct {
+   unsigned char pad_;
+   unsigned short offset;  /* array offsets */
+   int size;
+-  union {
++  struct {
+     struct jv_refcnt* ptr;
+     double number;
+   } u;
+diff --git a/src/jv_parse.c b/src/jv_parse.c
+index 9755b8a..06345d0 100644
+--- a/src/jv_parse.c
++++ b/src/jv_parse.c
+@@ -146,8 +146,13 @@ static pfunc value(struct jv_parser* p, jv val) {
+ static void push(struct jv_parser* p, jv v) {
+   assert(p->stackpos <= p->stacklen);
+   if (p->stackpos == p->stacklen) {
+-    p->stacklen = p->stacklen * 2 + 10;
+-    p->stack = jv_mem_realloc(p->stack, p->stacklen * sizeof(jv));
++    int newlen = p->stacklen * 2 + 10;
++    jv *newstack = (jv *)jv_mem_alloc(newlen * sizeof(jv));
++    for (int i = 0; i < p->stackpos; i++)
++      newstack[i] = p->stack[i];
++    jv_mem_free(p->stack);
++    p->stack = newstack;
++    p->stacklen = newlen;
+   }
+   assert(p->stackpos < p->stacklen);
+   p->stack[p->stackpos++] = v;
+diff --git a/src/parser.c b/src/parser.c
+index 0599db7..2b465b2 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -245,7 +245,7 @@ struct lexer_param;
+ 
+ /* Value type.  */
+ #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
+-union YYSTYPE
++struct YYSTYPE
+ {
+ #line 32 "src/parser.y"
+ 
+@@ -255,7 +255,7 @@ union YYSTYPE
+ #line 256 "src/parser.c"
+ 
+ };
+-typedef union YYSTYPE YYSTYPE;
++typedef struct YYSTYPE YYSTYPE;
+ # define YYSTYPE_IS_TRIVIAL 1
+ # define YYSTYPE_IS_DECLARED 1
+ #endif
+diff --git a/src/parser.h b/src/parser.h
+index 228db30..7ce2dca 100644
+--- a/src/parser.h
++++ b/src/parser.h
+@@ -176,7 +176,7 @@ struct lexer_param;
+ 
+ /* Value type.  */
+ #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
+-union YYSTYPE
++struct YYSTYPE
+ {
+ #line 32 "src/parser.y"
+ 
+@@ -186,7 +186,7 @@ union YYSTYPE
+ #line 187 "src/parser.h"
+ 
+ };
+-typedef union YYSTYPE YYSTYPE;
++typedef struct YYSTYPE YYSTYPE;
+ # define YYSTYPE_IS_TRIVIAL 1
+ # define YYSTYPE_IS_DECLARED 1
+ #endif

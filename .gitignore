@@ -14,3 +14,11 @@ __pycache__/
 *.log
 a.out
 .vscode/
+
+# Cloned upstream application repos (patches tracked in benchmark/app/patches/)
+/benchmark/app/sqlite/
+/benchmark/app/zstd/
+/benchmark/app/lua/
+/benchmark/app/git/
+/benchmark/app/nginx/
+/benchmark/app/jq/

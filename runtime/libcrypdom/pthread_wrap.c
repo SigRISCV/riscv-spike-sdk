@@ -15,6 +15,7 @@ struct cd_thr_slot {
 };
 
 static struct cd_thr_slot g_cd_thr_slots[CD_MAX_THREADS];
+static void cd_tsd_run_destructors(void);
 
 typedef int (*real_pthread_create_t)(pthread_t *, const pthread_attr_t *,
                                      void *(*)(void *), void *);
@@ -61,6 +62,7 @@ static void *cd_pthread_trampoline(void *raw_idx) {
     void *arg = g_cd_thr_slots[idx].arg;
     void *res = fn(arg);
     g_cd_thr_slots[idx].ret = res;
+    cd_tsd_run_destructors();
     return (void *)(idx + 1U);
 }
 
@@ -122,4 +124,142 @@ int pthread_join(pthread_t thread, void **value_ptr) {
         *value_ptr = cd_tag_nonnull(tag);
     }
     return 0;
+}
+
+/* CrypDom-native pthread_once: runs init_routine directly with CDCSR.EN == 1. */
+__attribute__((weak))
+int pthread_once(pthread_once_t *once_control, void (*init_routine)(void)) {
+    if (!once_control || !init_routine)
+        return 22; /* EINVAL */
+    volatile int *st = (volatile int *)once_control;
+    if (__atomic_load_n(st, __ATOMIC_ACQUIRE) == 2)
+        return 0;
+    int expected = 0;
+    if (__atomic_compare_exchange_n(st, &expected, 1, 0,
+                                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        init_routine();
+        __atomic_store_n(st, 2, __ATOMIC_RELEASE);
+        return 0;
+    }
+    while (__atomic_load_n(st, __ATOMIC_ACQUIRE) != 2) {
+        /* spin until initializer completes */
+    }
+    return 0;
+}
+
+/* CrypDom-native thread-specific data (TSD): preserves DomPtr V=1 & OID and
+ * runs destructors in CrypDom mode. */
+#define CD_MAX_TSD_KEYS 64
+struct cd_tsd_key_entry {
+    volatile int used;
+    void (*dtor)(void *);
+};
+static struct cd_tsd_key_entry g_cd_tsd_keys[CD_MAX_TSD_KEYS];
+static __thread void *g_cd_tsd_vals[CD_MAX_TSD_KEYS];
+
+static void cd_tsd_run_destructors(void) {
+    for (int pass = 0; pass < 4; pass++) {
+        int any = 0;
+        for (int i = 0; i < CD_MAX_TSD_KEYS; i++) {
+            if (g_cd_tsd_keys[i].used && g_cd_tsd_vals[i] && g_cd_tsd_keys[i].dtor) {
+                void *v = g_cd_tsd_vals[i];
+                g_cd_tsd_vals[i] = NULL;
+                g_cd_tsd_keys[i].dtor(v);
+                any = 1;
+            }
+        }
+        if (!any)
+            break;
+    }
+}
+
+__attribute__((weak))
+int pthread_key_create(pthread_key_t *key, void (*destructor)(void *)) {
+    if (!key)
+        return 22;
+    for (int i = 0; i < CD_MAX_TSD_KEYS; i++) {
+        int exp = 0;
+        if (__atomic_compare_exchange_n(&g_cd_tsd_keys[i].used, &exp, 1, 0,
+                                        __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+            g_cd_tsd_keys[i].dtor = destructor;
+            *key = (pthread_key_t)i;
+            return 0;
+        }
+    }
+    return 11; /* EAGAIN */
+}
+
+__attribute__((weak))
+int pthread_key_delete(pthread_key_t key) {
+    int k = (int)key;
+    if (k < 0 || k >= CD_MAX_TSD_KEYS)
+        return 22;
+    g_cd_tsd_keys[k].dtor = NULL;
+    __atomic_store_n(&g_cd_tsd_keys[k].used, 0, __ATOMIC_RELEASE);
+    return 0;
+}
+
+__attribute__((weak))
+void *pthread_getspecific(pthread_key_t key) {
+    int k = (int)key;
+    if (k < 0 || k >= CD_MAX_TSD_KEYS || !g_cd_tsd_keys[k].used)
+        return NULL;
+    return g_cd_tsd_vals[k];
+}
+
+__attribute__((weak))
+int pthread_setspecific(pthread_key_t key, const void *value) {
+    int k = (int)key;
+    if (k < 0 || k >= CD_MAX_TSD_KEYS || !g_cd_tsd_keys[k].used)
+        return 22;
+    g_cd_tsd_vals[k] = (void *)value;
+    return 0;
+}
+
+/* CrypDom-native atexit + exit: runs registered CrypDom atexit callbacks while
+ * CDCSR.EN == 1 before handing off to libc exit() for stdio flush & _exit. */
+#define CD_MAX_ATEXIT 64
+static void (*g_cd_atexit_fns[CD_MAX_ATEXIT])(void);
+static volatile int g_cd_atexit_cnt = 0;
+
+typedef void (*real_exit_t)(int) __attribute__((noreturn));
+__raw static void __attribute__((noreturn)) raw_call_exit(int status) {
+    real_exit_t real_fn = (real_exit_t)dlsym(RTLD_NEXT, "exit");
+    if (real_fn)
+        real_fn(status);
+    __builtin_trap();
+}
+
+static void cd_run_atexit_handlers(void) {
+    while (1) {
+        int n = __atomic_load_n(&g_cd_atexit_cnt, __ATOMIC_ACQUIRE);
+        if (n <= 0)
+            break;
+        if (__atomic_compare_exchange_n(&g_cd_atexit_cnt, &n, n - 1, 0,
+                                        __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+            void (*fn)(void) = g_cd_atexit_fns[n - 1];
+            g_cd_atexit_fns[n - 1] = NULL;
+            if (fn)
+                fn();
+        }
+    }
+}
+
+__attribute__((weak))
+int atexit(void (*func)(void)) {
+    if (!func)
+        return -1;
+    int idx = __atomic_fetch_add(&g_cd_atexit_cnt, 1, __ATOMIC_ACQ_REL);
+    if (idx >= CD_MAX_ATEXIT) {
+        __atomic_fetch_sub(&g_cd_atexit_cnt, 1, __ATOMIC_RELEASE);
+        return -1;
+    }
+    g_cd_atexit_fns[idx] = func;
+    return 0;
+}
+
+__attribute__((weak, noreturn))
+void exit(int status) {
+    cd_run_atexit_handlers();
+    raw_call_exit(status);
 }

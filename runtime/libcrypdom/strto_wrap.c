@@ -1,5 +1,6 @@
 #include <stddef.h>
 #include <stdint.h>
+#include <inttypes.h>
 #include <stdlib.h>
 
 static inline char *cd_reattach_oid(const char *base, uintptr_t raw_end) {
@@ -54,6 +55,22 @@ double __crypdom_strtod(const char *nptr, char **endptr) {
 float __crypdom_strtof(const char *nptr, char **endptr) {
     uintptr_t raw_end = 0;
     float res = strtof(nptr, endptr ? (char **)&raw_end : (char **)0);
+    if (endptr)
+        *endptr = cd_reattach_oid(nptr, raw_end);
+    return res;
+}
+
+intmax_t __crypdom_strtoimax(const char *nptr, char **endptr, int base) {
+    uintptr_t raw_end = 0;
+    intmax_t res = strtoimax(nptr, endptr ? (char **)&raw_end : (char **)0, base);
+    if (endptr)
+        *endptr = cd_reattach_oid(nptr, raw_end);
+    return res;
+}
+
+uintmax_t __crypdom_strtoumax(const char *nptr, char **endptr, int base) {
+    uintptr_t raw_end = 0;
+    uintmax_t res = strtoumax(nptr, endptr ? (char **)&raw_end : (char **)0, base);
     if (endptr)
         *endptr = cd_reattach_oid(nptr, raw_end);
     return res;

@@ -77,3 +77,15 @@ char **__crypdom_wrap_argv(int argc, char **raw_argv) {
     cd_argv[n] = NULL;
     return cd_argv;
 }
+
+int __crypdom_posix_memalign(void **memptr, size_t alignment, size_t size) {
+    uintptr_t raw_p = 0;
+    int rc = posix_memalign((void **)&raw_p, alignment, size);
+    if (rc == 0 && memptr) {
+        void *p = (void *)raw_p;
+        if (p)
+            __asm__ __volatile__(".insn r 0x5b, 0, 0, %0, %0, x0" : "+r"(p));
+        *memptr = p;
+    }
+    return rc;
+}

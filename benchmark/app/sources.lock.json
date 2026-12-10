@@ -1,0 +1,42 @@
+{
+  "sqlite": {
+    "url": "https://github.com/sqlite/sqlite.git",
+    "tag": "version-3.49.1",
+    "commit": "3cd92ce875fd4e5601e535c35fef33494a6684e3"
+  },
+  "zstd": {
+    "url": "https://github.com/facebook/zstd.git",
+    "tag": "v1.5.7",
+    "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99"
+  },
+  "lua": {
+    "url": "https://github.com/lua/lua.git",
+    "tag": "v5.4.8",
+    "commit": "6e22fedb74cf0c9b6656e9fce8b7331db847c605"
+  },
+  "git": {
+    "url": "https://github.com/git/git.git",
+    "tag": "v2.49.0",
+    "commit": "683c54c999c301c2cd6f715c411407c413b1d84e"
+  },
+  "nginx": {
+    "url": "https://github.com/nginx/nginx.git",
+    "tag": "release-1.26.3",
+    "commit": "1be0fb0c9f9bc3489c7b40576efd6afe6b2eccd5"
+  },
+  "memcached": {
+    "url": "https://github.com/memcached/memcached.git",
+    "tag": "1.6.38",
+    "commit": "db6cc06efcd77ca6c74f568507159066d2104349"
+  },
+  "libevent": {
+    "url": "https://github.com/libevent/libevent.git",
+    "tag": "release-2.1.12-stable",
+    "commit": "5df3037d10556bfcb675bc73e516978b75fc7bc7"
+  },
+  "jq": {
+    "url": "https://github.com/jqlang/jq.git",
+    "tag": "jq-1.7.1",
+    "commit": "71c2ab509a8628dbbad4bc7b3f98a64aa90d3297"
+  }
+}
