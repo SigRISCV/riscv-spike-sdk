@@ -77,6 +77,12 @@ cd $D"
       warm="cat input.json > /dev/null && ./jq --version > /dev/null 2>&1"
       cmd="/bin/sh ./workload.sh"
       ;;
+    libxml2)
+      local recs="${APP_LIBXML2_RECS:-2000}"
+      local rnds="${APP_LIBXML2_ROUNDS:-2}"
+      warm="./libxml2 200 1 > /dev/null 2>&1"
+      cmd="./libxml2 $recs $rnds"
+      ;;
     *)
       echo "Unknown app: $app" >&2; exit 1 ;;
   esac
@@ -111,7 +117,7 @@ ALL_APPS=(
   lua
   git
   nginx
-  jq
+  libxml2
 )
 
 APPS=()

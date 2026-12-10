@@ -1,0 +1,373 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2af1e6f..77c617c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -437,7 +437,7 @@ set_target_properties(
+     PROPERTIES
+     IMPORT_PREFIX lib
+     OUTPUT_NAME xml2
+-    POSITION_INDEPENDENT_CODE ON
++    POSITION_INDEPENDENT_CODE OFF
+     PREFIX lib
+     VERSION ${PROJECT_VERSION}
+     SOVERSION ${LIBXML_MAJOR_VERSION}
+diff --git a/globals.c b/globals.c
+index d5ef206..02a010b 100644
+--- a/globals.c
++++ b/globals.c
+@@ -181,7 +181,11 @@ static unsigned xmlMainThreadRngState[2];
+  *
+  * The variable holding the libxml free() implementation
+  */
+-xmlFreeFunc xmlFree = free;
++static void *xmlStdMalloc(size_t sz) { return malloc(sz); }
++static void *xmlStdRealloc(void *ptr, size_t sz) { return realloc(ptr, sz); }
++static void xmlStdFree(void *ptr) { free(ptr); }
++
++xmlFreeFunc xmlFree = xmlStdFree;
+ /**
+  * xmlMalloc:
+  * @size:  the size requested in bytes
+@@ -190,7 +194,7 @@ xmlFreeFunc xmlFree = free;
+  *
+  * Returns a pointer to the newly allocated block or NULL in case of error
+  */
+-xmlMallocFunc xmlMalloc = malloc;
++xmlMallocFunc xmlMalloc = xmlStdMalloc;
+ /**
+  * xmlMallocAtomic:
+  * @size:  the size requested in bytes
+@@ -201,7 +205,7 @@ xmlMallocFunc xmlMalloc = malloc;
+  *
+  * Returns a pointer to the newly allocated block or NULL in case of error
+  */
+-xmlMallocFunc xmlMallocAtomic = malloc;
++xmlMallocFunc xmlMallocAtomic = xmlStdMalloc;
+ /**
+  * xmlRealloc:
+  * @mem: an already allocated block of memory
+@@ -211,7 +215,7 @@ xmlMallocFunc xmlMallocAtomic = malloc;
+  *
+  * Returns a pointer to the newly reallocated block or NULL in case of error
+  */
+-xmlReallocFunc xmlRealloc = realloc;
++xmlReallocFunc xmlRealloc = xmlStdRealloc;
+ /**
+  * xmlPosixStrdup
+  * @cur:  the input char *
+@@ -769,10 +773,10 @@ xmlInitGlobalState(xmlGlobalStatePtr gs) {
+     gs->gs_xmlDoValidityCheckingDefaultValue =
+          xmlDoValidityCheckingDefaultValueThrDef;
+ #ifdef LIBXML_THREAD_ALLOC_ENABLED
+-    gs->gs_xmlFree = free;
+-    gs->gs_xmlMalloc = malloc;
+-    gs->gs_xmlMallocAtomic = malloc;
+-    gs->gs_xmlRealloc = realloc;
++    gs->gs_xmlFree = xmlStdFree;
++    gs->gs_xmlMalloc = xmlStdMalloc;
++    gs->gs_xmlMallocAtomic = xmlStdMalloc;
++    gs->gs_xmlRealloc = xmlStdRealloc;
+     gs->gs_xmlMemStrdup = xmlPosixStrdup;
+ #endif
+     gs->gs_xmlGetWarningsDefaultValue = xmlGetWarningsDefaultValueThrDef;
+diff --git a/include/libxml/parser.h b/include/libxml/parser.h
+index 78d29ca..ad10b63 100644
+--- a/include/libxml/parser.h
++++ b/include/libxml/parser.h
+@@ -273,6 +273,7 @@ struct _xmlParserCtxt {
+     int                nsMax;         /* the size of the arrays */
+     const xmlChar *   *nsTab;         /* the array of prefix/namespace name */
+     unsigned          *attallocs;     /* which attribute were allocated */
++    ptrdiff_t         *attmeta;       /* typed integer scratch per attr (nsIndex, valOff, valEndOff) */
+     xmlStartTag       *pushTab;       /* array of data for push */
+     xmlHashTablePtr    attsDefault;   /* defaulted attributes if any */
+     xmlHashTablePtr    attsSpecial;   /* non-CDATA attributes if any */
+diff --git a/parser.c b/parser.c
+index 4446735..fb1a712 100644
+--- a/parser.c
++++ b/parser.c
+@@ -1902,6 +1902,7 @@ static int
+ xmlCtxtGrowAttrs(xmlParserCtxtPtr ctxt, int nr) {
+     const xmlChar **atts;
+     unsigned *attallocs;
++    ptrdiff_t *attmeta;
+     int maxatts;
+ 
+     if (nr + 5 > ctxt->maxatts) {
+@@ -1915,11 +1916,22 @@ xmlCtxtGrowAttrs(xmlParserCtxtPtr ctxt, int nr) {
+             xmlFree(atts);
+             goto mem_error;
+         }
+-        if (ctxt->maxatts > 0)
+-            memcpy(atts, ctxt->atts, ctxt->maxatts * sizeof(const xmlChar *));
++	attmeta = xmlRealloc(ctxt->attmeta,
++                             (maxatts / 5) * 3 * sizeof(attmeta[0]));
++	if (attmeta == NULL) {
++            xmlFree(atts);
++            ctxt->attallocs = attallocs;
++            goto mem_error;
++        }
++        if (ctxt->maxatts > 0) {
++            int ia;
++            for (ia = 0; ia < ctxt->maxatts; ia++)
++                atts[ia] = ctxt->atts[ia];
++        }
+         xmlFree(ctxt->atts);
+ 	ctxt->atts = atts;
+ 	ctxt->attallocs = attallocs;
++	ctxt->attmeta = attmeta;
+ 	ctxt->maxatts = maxatts;
+     }
+     return(ctxt->maxatts);
+@@ -9193,11 +9205,13 @@ xmlParseStartTag2(xmlParserCtxtPtr ctxt, const xmlChar **pref,
+                 maxatts = ctxt->maxatts;
+                 atts = ctxt->atts;
+             }
+-            ctxt->attallocs[nratts++] = (hattname.hashValue & 0x7FFFFFFF) |
+-                                        ((unsigned) alloc << 31);
++            int attIdx = nratts++;
++            ctxt->attallocs[attIdx] = (hattname.hashValue & 0x7FFFFFFF) |
++                                      ((unsigned) alloc << 31);
+             atts[nbatts++] = attname;
+             atts[nbatts++] = aprefix;
+-            atts[nbatts++] = (const xmlChar *) (size_t) haprefix.hashValue;
++            ctxt->attmeta[attIdx * 3 + 0] = (ptrdiff_t) haprefix.hashValue;
++            atts[nbatts++] = NULL;
+             if (alloc) {
+                 atts[nbatts++] = attvalue;
+                 attvalue += len;
+@@ -9208,9 +9222,11 @@ xmlParseStartTag2(xmlParserCtxtPtr ctxt, const xmlChar **pref,
+                  * reallocated. Store differences to input->base instead.
+                  * The pointers will be reconstructed later.
+                  */
+-                atts[nbatts++] = (void *) (attvalue - BASE_PTR);
++                ctxt->attmeta[attIdx * 3 + 1] = attvalue - BASE_PTR;
++                atts[nbatts++] = NULL;
+                 attvalue += len;
+-                atts[nbatts++] = (void *) (attvalue - BASE_PTR);
++                ctxt->attmeta[attIdx * 3 + 2] = attvalue - BASE_PTR;
++                atts[nbatts++] = NULL;
+             }
+             /*
+              * tag if some deallocation is needed
+@@ -9284,7 +9300,7 @@ next_attr:
+             nsIndex = NS_INDEX_XML;
+         } else {
+             haprefix.name = aprefix;
+-            haprefix.hashValue = (size_t) atts[i+2];
++            haprefix.hashValue = (size_t) ctxt->attmeta[(i / 5) * 3 + 0];
+             nsIndex = xmlParserNsLookup(ctxt, &haprefix, NULL);
+ 
+ 	    if ((nsIndex == INT_MAX) || (nsIndex < ctxt->nsdb->minNsIndex)) {
+@@ -9295,7 +9311,7 @@ next_attr:
+             }
+         }
+ 
+-        atts[i+2] = (const xmlChar *) (ptrdiff_t) nsIndex;
++        ctxt->attmeta[(i / 5) * 3 + 0] = (ptrdiff_t) nsIndex;
+     }
+ 
+     /*
+@@ -9333,7 +9349,7 @@ next_attr:
+ 
+             attname = atts[i];
+             aprefix = atts[i+1];
+-            nsIndex = (ptrdiff_t) atts[i+2];
++            nsIndex = ctxt->attmeta[j * 3 + 0];
+             /* Hash values always have bit 31 set, see dict.c */
+             nameHashValue = ctxt->attallocs[j] | 0x80000000;
+ 
+@@ -9459,7 +9475,8 @@ next_attr:
+ 
+                 atts[nbatts++] = attname;
+                 atts[nbatts++] = aprefix;
+-                atts[nbatts++] = (const xmlChar *) (ptrdiff_t) nsIndex;
++                ctxt->attmeta[(nbatts / 5) * 3 + 0] = (ptrdiff_t) nsIndex;
++                atts[nbatts++] = NULL;
+                 atts[nbatts++] = attr->value.name;
+                 atts[nbatts++] = attr->valueEnd;
+                 if ((ctxt->standalone == 1) && (attr->external != 0)) {
+@@ -9515,7 +9532,7 @@ next_attr:
+      */
+     for (i = 0, j = 0; i < nbatts; i += 5, j++) {
+         /* namespace URI */
+-        nsIndex = (ptrdiff_t) atts[i+2];
++        nsIndex = ctxt->attmeta[j * 3 + 0];
+         if (nsIndex == INT_MAX)
+             atts[i+2] = NULL;
+         else if (nsIndex == INT_MAX - 1)
+@@ -9524,8 +9541,8 @@ next_attr:
+             atts[i+2] = ctxt->nsTab[nsIndex * 2 + 1];
+ 
+         if ((j < nratts) && (ctxt->attallocs[j] & 0x80000000) == 0) {
+-            atts[i+3] = BASE_PTR + (ptrdiff_t) atts[i+3];  /* value */
+-            atts[i+4] = BASE_PTR + (ptrdiff_t) atts[i+4];  /* valuend */
++            atts[i+3] = BASE_PTR + ctxt->attmeta[j * 3 + 1];  /* value */
++            atts[i+4] = BASE_PTR + ctxt->attmeta[j * 3 + 2];  /* valuend */
+         }
+     }
+ 
+diff --git a/parserInternals.c b/parserInternals.c
+index c9afe21..2d4f21f 100644
+--- a/parserInternals.c
++++ b/parserInternals.c
+@@ -2505,6 +2505,7 @@ xmlFreeParserCtxt(xmlParserCtxtPtr ctxt)
+     if (ctxt->attrHash != NULL) xmlFree(ctxt->attrHash);
+     if (ctxt->pushTab != NULL) xmlFree(ctxt->pushTab);
+     if (ctxt->attallocs != NULL) xmlFree(ctxt->attallocs);
++    if (ctxt->attmeta != NULL) xmlFree(ctxt->attmeta);
+     if (ctxt->attsDefault != NULL)
+         xmlHashFree(ctxt->attsDefault, xmlHashDefaultDeallocator);
+     if (ctxt->attsSpecial != NULL)
+diff --git a/xpath.c b/xpath.c
+index 485d774..0c55f88 100644
+--- a/xpath.c
++++ b/xpath.c
+@@ -973,6 +973,43 @@ xmlXPathFreeCompExpr(xmlXPathCompExprPtr comp)
+  *
+  * Returns -1 in case of failure, the index otherwise
+  */
++
++static xmlNodePtr *
++xmlXPathReallocNodeTab(xmlNodePtr *old, int oldn, int newn) {
++    xmlNodePtr *n = (xmlNodePtr *) xmlMalloc((size_t) newn * sizeof(xmlNodePtr));
++    if (n == NULL) return NULL;
++    if (old != NULL) {
++        int lim = oldn < newn ? oldn : newn;
++        for (int i = 0; i < lim; i++) n[i] = old[i];
++        xmlFree(old);
++    }
++    return n;
++}
++
++static xmlXPathObjectPtr *
++xmlXPathReallocObjTab(xmlXPathObjectPtr *old, int oldn, int newn) {
++    xmlXPathObjectPtr *n = (xmlXPathObjectPtr *) xmlMalloc((size_t) newn * sizeof(xmlXPathObjectPtr));
++    if (n == NULL) return NULL;
++    if (old != NULL) {
++        int lim = oldn < newn ? oldn : newn;
++        for (int i = 0; i < lim; i++) n[i] = old[i];
++        xmlFree(old);
++    }
++    return n;
++}
++
++static xmlXPathStepOp *
++xmlXPathReallocStepOps(xmlXPathStepOp *old, int oldn, int newn) {
++    xmlXPathStepOp *n = (xmlXPathStepOp *) xmlMalloc((size_t) newn * sizeof(xmlXPathStepOp));
++    if (n == NULL) return NULL;
++    if (old != NULL) {
++        int lim = oldn < newn ? oldn : newn;
++        for (int i = 0; i < lim; i++) n[i] = old[i];
++        xmlFree(old);
++    }
++    return n;
++}
++
+ static int
+ xmlXPathCompExprAdd(xmlXPathParserContextPtr ctxt, int ch1, int ch2,
+    xmlXPathOp op, int value,
+@@ -986,8 +1023,7 @@ xmlXPathCompExprAdd(xmlXPathParserContextPtr ctxt, int ch1, int ch2,
+ 	    return(-1);
+         }
+ 	comp->maxStep *= 2;
+-	real = (xmlXPathStepOp *) xmlRealloc(comp->steps,
+-		                      comp->maxStep * sizeof(xmlXPathStepOp));
++	real = xmlXPathReallocStepOps(comp->steps, comp->nbStep, comp->maxStep);
+ 	if (real == NULL) {
+ 	    comp->maxStep /= 2;
+ 	    xmlXPathPErrMemory(ctxt);
+@@ -2092,9 +2128,8 @@ valuePush(xmlXPathParserContextPtr ctxt, xmlXPathObjectPtr value)
+             xmlXPathFreeObject(value);
+             return (-1);
+         }
+-        tmp = (xmlXPathObjectPtr *) xmlRealloc(ctxt->valueTab,
+-                                             2 * ctxt->valueMax *
+-                                             sizeof(ctxt->valueTab[0]));
++        tmp = xmlXPathReallocObjTab(ctxt->valueTab, ctxt->valueNr,
++                                    2 * ctxt->valueMax);
+         if (tmp == NULL) {
+             xmlXPathPErrMemory(ctxt);
+             xmlXPathFreeObject(value);
+@@ -2883,8 +2918,7 @@ xmlXPathNodeSetAddNs(xmlNodeSetPtr cur, xmlNodePtr node, xmlNsPtr ns) {
+ 
+         if (cur->nodeMax >= XPATH_MAX_NODESET_LENGTH)
+             return(-1);
+-	temp = (xmlNodePtr *) xmlRealloc(cur->nodeTab, cur->nodeMax * 2 *
+-				      sizeof(xmlNodePtr));
++	temp = xmlXPathReallocNodeTab(cur->nodeTab, cur->nodeNr, cur->nodeMax * 2);
+ 	if (temp == NULL)
+ 	    return(-1);
+         cur->nodeMax *= 2;
+@@ -2935,8 +2969,7 @@ xmlXPathNodeSetAdd(xmlNodeSetPtr cur, xmlNodePtr val) {
+ 
+         if (cur->nodeMax >= XPATH_MAX_NODESET_LENGTH)
+             return(-1);
+-	temp = (xmlNodePtr *) xmlRealloc(cur->nodeTab, cur->nodeMax * 2 *
+-				      sizeof(xmlNodePtr));
++	temp = xmlXPathReallocNodeTab(cur->nodeTab, cur->nodeNr, cur->nodeMax * 2);
+ 	if (temp == NULL)
+ 	    return(-1);
+         cur->nodeMax *= 2;
+@@ -2985,8 +3018,7 @@ xmlXPathNodeSetAddUnique(xmlNodeSetPtr cur, xmlNodePtr val) {
+ 
+         if (cur->nodeMax >= XPATH_MAX_NODESET_LENGTH)
+             return(-1);
+-	temp = (xmlNodePtr *) xmlRealloc(cur->nodeTab, cur->nodeMax * 2 *
+-				      sizeof(xmlNodePtr));
++	temp = xmlXPathReallocNodeTab(cur->nodeTab, cur->nodeNr, cur->nodeMax * 2);
+ 	if (temp == NULL)
+ 	    return(-1);
+ 	cur->nodeTab = temp;
+@@ -3073,8 +3105,7 @@ xmlXPathNodeSetMerge(xmlNodeSetPtr val1, xmlNodeSetPtr val2) {
+ 
+             if (val1->nodeMax >= XPATH_MAX_NODESET_LENGTH)
+                 goto error;
+-	    temp = (xmlNodePtr *) xmlRealloc(val1->nodeTab, val1->nodeMax * 2 *
+-					     sizeof(xmlNodePtr));
++	    temp = xmlXPathReallocNodeTab(val1->nodeTab, val1->nodeNr, val1->nodeMax * 2);
+ 	    if (temp == NULL)
+ 		goto error;
+ 	    val1->nodeTab = temp;
+@@ -3159,8 +3190,8 @@ xmlXPathNodeSetMergeAndClear(xmlNodeSetPtr set1, xmlNodeSetPtr set2)
+ 
+                 if (set1->nodeMax >= XPATH_MAX_NODESET_LENGTH)
+                     goto error;
+-		temp = (xmlNodePtr *) xmlRealloc(
+-		    set1->nodeTab, set1->nodeMax * 2 * sizeof(xmlNodePtr));
++		temp = xmlXPathReallocNodeTab(
++		    set1->nodeTab, set1->nodeNr, set1->nodeMax * 2);
+ 		if (temp == NULL)
+ 		    goto error;
+ 		set1->nodeTab = temp;
+@@ -3214,8 +3245,8 @@ xmlXPathNodeSetMergeAndClearNoDupls(xmlNodeSetPtr set1, xmlNodeSetPtr set2)
+ 
+                 if (set1->nodeMax >= XPATH_MAX_NODESET_LENGTH)
+                     goto error;
+-		temp = (xmlNodePtr *) xmlRealloc(
+-		    set1->nodeTab, set1->nodeMax * 2 * sizeof(xmlNodePtr));
++		temp = xmlXPathReallocNodeTab(
++		    set1->nodeTab, set1->nodeNr, set1->nodeMax * 2);
+ 		if (temp == NULL)
+ 		    goto error;
+ 		set1->nodeTab = temp;
+@@ -10572,8 +10603,7 @@ xmlXPathNodeSetFilter(xmlXPathParserContextPtr ctxt,
+ 
+         if (nodeMax < XML_NODESET_DEFAULT)
+             nodeMax = XML_NODESET_DEFAULT;
+-        tmp = (xmlNodePtr *) xmlRealloc(set->nodeTab,
+-                nodeMax * sizeof(xmlNodePtr));
++        tmp = xmlXPathReallocNodeTab(set->nodeTab, set->nodeNr, nodeMax);
+         if (tmp == NULL) {
+             xmlXPathPErrMemory(ctxt);
+         } else {
+@@ -10690,8 +10720,7 @@ xmlXPathLocationSetFilter(xmlXPathParserContextPtr ctxt,
+ 
+         if (locMax < XML_NODESET_DEFAULT)
+             locMax = XML_NODESET_DEFAULT;
+-        tmp = (xmlXPathObjectPtr *) xmlRealloc(locset->locTab,
+-                locMax * sizeof(xmlXPathObjectPtr));
++        tmp = xmlXPathReallocObjTab(locset->locTab, locset->locNr, locMax);
+         if (tmp == NULL) {
+             xmlXPathPErrMemory(ctxt);
+         } else {

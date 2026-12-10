@@ -1,9 +1,66 @@
 {
-  "sqlite": {"binary": "sqlite", "smoke": "20", "evaluation": "1000", "scaled": "2000", "profile_commands": {"rssdiag": "/bin/sh ./rss-diagnostic.sh 2000"}},
-  "zstd": {"binary": "zstd", "smoke": "1", "evaluation": "8", "scaled": "1"},
-  "lua": {"binary": "lua", "smoke": "workload.lua 2", "evaluation": "workload.lua 20", "profile_commands": {"focused": "./lua parse-workload.lua", "scaled": "./lua complex-workload.lua"}},
-  "nginx": {"binary": "nginx", "command": "/bin/sh ./workload.sh", "smoke": "20", "evaluation": "10000", "profile_commands": {"scaled": "/bin/sh ./workload-http.sh 1000"}},
-  "memcached": {"binary": "memcached", "command": "/bin/sh ./workload.sh", "smoke": "20", "evaluation": "10000", "scaled": "1000"},
-  "git": {"binary": "git", "command": "/bin/sh ./workload.sh", "smoke": "16 1", "evaluation": "256 10", "profile_commands": {"focused": "/bin/sh ./scan-workload.sh", "scaled": "/bin/sh ./scan-workload.sh"}},
-  "jq": {"binary": "jq", "command": "/bin/sh ./workload.sh", "smoke": "", "evaluation": "", "focused": "", "scaled": ""}
+  "sqlite": {
+    "binary": "sqlite",
+    "smoke": "20",
+    "evaluation": "1000",
+    "scaled": "2000",
+    "profile_commands": {
+      "rssdiag": "/bin/sh ./rss-diagnostic.sh 2000"
+    }
+  },
+  "zstd": {
+    "binary": "zstd",
+    "smoke": "1",
+    "evaluation": "8",
+    "scaled": "1"
+  },
+  "lua": {
+    "binary": "lua",
+    "smoke": "workload.lua 2",
+    "evaluation": "workload.lua 20",
+    "profile_commands": {
+      "focused": "./lua parse-workload.lua",
+      "scaled": "./lua complex-workload.lua"
+    }
+  },
+  "nginx": {
+    "binary": "nginx",
+    "command": "/bin/sh ./workload.sh",
+    "smoke": "20",
+    "evaluation": "10000",
+    "profile_commands": {
+      "scaled": "/bin/sh ./workload-http.sh 1000"
+    }
+  },
+  "memcached": {
+    "binary": "memcached",
+    "command": "/bin/sh ./workload.sh",
+    "smoke": "20",
+    "evaluation": "10000",
+    "scaled": "1000"
+  },
+  "git": {
+    "binary": "git",
+    "command": "/bin/sh ./workload.sh",
+    "smoke": "16 1",
+    "evaluation": "256 10",
+    "profile_commands": {
+      "focused": "/bin/sh ./scan-workload.sh",
+      "scaled": "/bin/sh ./scan-workload.sh"
+    }
+  },
+  "jq": {
+    "binary": "jq",
+    "command": "/bin/sh ./workload.sh",
+    "smoke": "",
+    "evaluation": "",
+    "focused": "",
+    "scaled": ""
+  },
+  "libxml2": {
+    "binary": "libxml2",
+    "smoke": "200 1",
+    "evaluation": "1000 2",
+    "scaled": "2000 2"
+  }
 }

@@ -1,10 +1,38 @@
 {
-  "sqlite": {"url": "https://github.com/sqlite/sqlite.git", "tag": "version-3.49.1"},
-  "zstd": {"url": "https://github.com/facebook/zstd.git", "tag": "v1.5.7"},
-  "lua": {"url": "https://github.com/lua/lua.git", "tag": "v5.4.8"},
-  "git": {"url": "https://github.com/git/git.git", "tag": "v2.49.0"},
-  "nginx": {"url": "https://github.com/nginx/nginx.git", "tag": "release-1.26.3"},
-  "memcached": {"url": "https://github.com/memcached/memcached.git", "tag": "1.6.38"},
-  "libevent": {"url": "https://github.com/libevent/libevent.git", "tag": "release-2.1.12-stable"},
-  "jq": {"url": "https://github.com/jqlang/jq.git", "tag": "jq-1.7.1"}
+  "sqlite": {
+    "url": "https://github.com/sqlite/sqlite.git",
+    "tag": "version-3.49.1"
+  },
+  "zstd": {
+    "url": "https://github.com/facebook/zstd.git",
+    "tag": "v1.5.7"
+  },
+  "lua": {
+    "url": "https://github.com/lua/lua.git",
+    "tag": "v5.4.8"
+  },
+  "git": {
+    "url": "https://github.com/git/git.git",
+    "tag": "v2.49.0"
+  },
+  "nginx": {
+    "url": "https://github.com/nginx/nginx.git",
+    "tag": "release-1.26.3"
+  },
+  "memcached": {
+    "url": "https://github.com/memcached/memcached.git",
+    "tag": "1.6.38"
+  },
+  "libevent": {
+    "url": "https://github.com/libevent/libevent.git",
+    "tag": "release-2.1.12-stable"
+  },
+  "jq": {
+    "url": "https://github.com/jqlang/jq.git",
+    "tag": "jq-1.7.1"
+  },
+  "libxml2": {
+    "url": "https://github.com/GNOME/libxml2.git",
+    "tag": "v2.13.6"
+  }
 }

@@ -125,6 +125,39 @@ def build_app(app, mode, jobs):
             run(["make", f"VERSION={ver}", "src/builtin.inc", "src/config_opts.inc", "src/version.h"], work, env=env)
             run(["make", f"-j{jobs}", f"VERSION={ver}", "jq"], work, env=env)
             binary = work / "jq"
+        elif app == "libxml2":
+            cbuild = dest / "cmake"
+            run([
+                "cmake", "-G", "Ninja", "-S", work, "-B", cbuild,
+                "-DCMAKE_SYSTEM_NAME=FreeBSD",
+                "-DCMAKE_SYSTEM_PROCESSOR=riscv64",
+                f"-DCMAKE_C_COMPILER={CLANG}",
+                f"-DCMAKE_AR={ROOT}/toolchain/bin/llvm-ar",
+                f"-DCMAKE_RANLIB={ROOT}/toolchain/bin/llvm-ranlib",
+                "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY",
+                "-DCMAKE_C_FLAGS=" + shlex.join(cflags),
+                "-DCMAKE_EXE_LINKER_FLAGS=" + shlex.join(ldflags),
+                "-DBUILD_SHARED_LIBS=OFF",
+                "-DCMAKE_POSITION_INDEPENDENT_CODE=OFF",
+                "-DCMAKE_C_COMPILE_OPTIONS_PIC=",
+                "-DLIBXML2_WITH_ICONV=OFF",
+                "-DLIBXML2_WITH_ICU=OFF",
+                "-DLIBXML2_WITH_LZMA=OFF",
+                "-DLIBXML2_WITH_ZLIB=OFF",
+                "-DLIBXML2_WITH_PYTHON=OFF",
+                "-DLIBXML2_WITH_TESTS=OFF",
+                "-DLIBXML2_WITH_PROGRAMS=OFF",
+                "-DLIBXML2_WITH_THREADS=OFF",
+                "-DLIBXML2_WITH_MODULES=OFF",
+                "-DLIBXML2_WITH_FTP=OFF",
+                "-DLIBXML2_WITH_HTTP=OFF",
+            ], dest)
+            run(["ninja", "-C", cbuild, f"-j{jobs}", "LibXml2"], dest)
+            liba = cbuild / "libxml2.a"
+            wobj = dest / "workload.o"
+            run([CLANG, *cflags, f"-I{work}/include", f"-I{cbuild}", "-c", payload / "workload.c", "-o", wobj], dest)
+            binary = dest / "libxml2"
+            run([CLANG, *ldflags, wobj, liba, "-lm", "-o", binary], dest)
         elif app == "nginx":
             env = os.environ.copy()
             env.update(SIGRISCV_CROSS="yes", SIGRISCV_SYSROOT=str(SYSROOT))
@@ -160,7 +193,7 @@ def build_app(app, mode, jobs):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--modes", default="raw,crypdom")
-    ap.add_argument("--apps", default="zstd,lua,sqlite,jq,git,nginx")
+    ap.add_argument("--apps", default="zstd,lua,sqlite,libxml2,git,nginx")
     ap.add_argument("--jobs", type=int, default=64)
     args = ap.parse_args()
     for mode in args.modes.split(","):
