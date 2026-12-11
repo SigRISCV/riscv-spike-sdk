@@ -8,7 +8,7 @@ FBSD_CFG="$ROOT/repo/gem5/configs/crypdom/freebsd.py"
 SYSROOT="$ROOT/rootfs/freebsd_sysroot"
 UB_SRC="$ROOT/benchmark/unixbench/UnixBench/src"
 CKPT_CPT="$(find "$ROOT/build/gem5_ckpt/freebsd_postboot" -maxdepth 1 -type d -name 'cpt.*' | head -n 1)"
-OUTDIR="$ROOT/build/tests/gem5/unixbench_1ghz"
+OUTDIR="${UB_OUTDIR:-$ROOT/build/tests/gem5/unixbench_1ghz}"
 BENCH_G5="$ROOT/rootfs/bench/unixbench/gem5_1ghz"
 
 if [ -z "$CKPT_CPT" ]; then
@@ -19,7 +19,7 @@ fi
 rm -rf "$OUTDIR"
 mkdir -p "$OUTDIR/scripts" "$OUTDIR/src" "$BENCH_G5/raw" "$BENCH_G5/crypdom"
 
-BASE_COMMON="-target riscv64-unknown-freebsd16 --sysroot=$SYSROOT -B$ROOT/toolchain/bin -mno-relax -menable-experimental-extensions -mabi=lp64d -fuse-ld=lld --ld-path=$ROOT/toolchain/bin/ld.lld -Wno-error -O1"
+BASE_COMMON="-target riscv64-unknown-freebsd16 --sysroot=$SYSROOT -B$ROOT/toolchain/bin -mno-relax -menable-experimental-extensions -mabi=lp64d ${CRYPDOM_SCHED_FLAGS:-} -fuse-ld=lld --ld-path=$ROOT/toolchain/bin/ld.lld -Wno-error -O1"
 RAW_FLAGS="$BASE_COMMON -march=rv64imafdc_zifencei_zicsr"
 CD_FLAGS="$BASE_COMMON -march=rv64imafdc_zifencei_zicsr_xcrypdom0p1 -mcrypdom -mcrypdom-spill=ptr-only -mcrypdom-protect-data=rand-only -mcrypdom-fid-mode=role"
 

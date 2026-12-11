@@ -128,7 +128,8 @@ LLVM_CROSS_NOWARN := -Wno-error=unused-command-line-argument \
 	-Wno-error=incompatible-pointer-types-discards-qualifiers \
 	-Wno-error
 
-LLVM_CROSS_CFLAGS_NOWARN := $(LLVM_CROSS_CFLAGS) $(LLVM_CROSS_NOWARN)
+CRYPDOM_SCHED_FLAGS ?=
+LLVM_CROSS_CFLAGS_NOWARN := $(LLVM_CROSS_CFLAGS) $(CRYPDOM_SCHED_FLAGS) $(LLVM_CROSS_NOWARN)
 LLVM_CROSS_LDFLAGS := $(LLVM_CROSS_CFLAGS) -fuse-ld=lld --ld-path=$(toolchain_dest)/bin/ld.lld
 
 LLVM_CROSS_TARGET := --prefix=$(freebsd_usr_local) \
