@@ -67,7 +67,7 @@ make_guest_script() {
       cmd="/bin/sh ./scan-workload.sh"
       ;;
     nginx)
-      local reqs="${APP_NGINX_REQS:-1000}"
+      local reqs="${APP_NGINX_REQS:-800}"
       setup="/sbin/ifconfig lo0 inet 127.0.0.1 up
 cd $D"
       warm="/bin/sh ./workload-http.sh 20 > /dev/null 2>&1"

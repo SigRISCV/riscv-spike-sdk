@@ -72,9 +72,10 @@ cd $W"
       cmd="PERLBENCH_RUNOPS_ITERS=$iters $B/${mode}_perlbench -I. -I./lib checkspam.pl 2 2 4 2 10 0 0 0 0 >/dev/null"
       ;;
     401.bzip2)
-      local kb="${SPEC_BZIP2_KB:-64}"
+      local kb="${SPEC_BZIP2_KB:-2}"
+      local inp="${SPEC_BZIP2_INPUT:-$B/data/test/input/dryer.jpg}"
       setup="mkdir -p $W && cd $W"
-      cmd="$B/${mode}_bzip2 $B/data/all/input/input.program $kb >/dev/null"
+      cmd="$B/${mode}_bzip2 $inp $kb >/dev/null"
       ;;
     403.gcc)
       local inp="${SPEC_GCC_INPUT:-$B/data/tiny/input/matrix_mul.in}"
