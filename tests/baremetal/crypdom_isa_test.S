@@ -301,33 +301,39 @@ u_mode_entry:
     /* 1) Object-Sensitive (OID mismatch: s0 vs s1 at exact same address) */
     li t0, 0x55aa55aa55aa55aa
     SF_D t0, 40, s0, FID_D
+    fence rw, rw
     LF_D t1, 40, s1, FID_D
     ASSERT_NE t0, t1, 52
 
     /* 2) Field-Sensitive (FID mismatch: Listing 1 peers[F_DP] vs on_recv[F_CP]) */
     SF_C s3, 48, s0, FID_DP
+    fence rw, rw
     LF_C t1, 48, s0, FID_CP
     ASSERT_NE t1, s3, 53
 
     /* 3) Form separation (r=0 SF.D vs r=1 LF.C, and SF.C vs LF.D) */
     li t0, 0x0000000080001000
     SF_D t0, 56, s0, FID_DP
+    fence rw, rw
     LF_C t1, 56, s0, FID_DP
     ASSERT_NE t1, t0, 54
 
     SF_C s3, 64, s0, FID_DP
+    fence rw, rw
     LF_D t1, 64, s0, FID_DP
     ASSERT_NE t1, s3, 55
 
     /* 4) Address binding (copy ciphertext from +40 to +72, decrypt at +72) */
     ld t1, 40(s0)
     sd t1, 72(s0)
+    fence rw, rw
     LF_D t2, 72, s0, FID_D
     li t0, 0x55aa55aa55aa55aa
     ASSERT_NE t2, t0, 56
 
     /* 5) Plaintext overwrite via SD cannot forge valid ciphertext */
     sd t0, 80(s0)
+    fence rw, rw
     LF_D t2, 80, s0, FID_D
     ASSERT_NE t2, t0, 57
 
