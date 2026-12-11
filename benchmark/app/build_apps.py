@@ -20,7 +20,7 @@ COMMON_CFLAGS = [
     f"--sysroot={SYSROOT}",
     f"-B{ROOT}/toolchain/bin",
     "-mno-relax", "-menable-experimental-extensions",
-    "-mabi=lp64d", "-O2", "-g",
+    "-mabi=lp64d", "-O2", "-g", "-falign-functions=32", "-falign-loops=32",
     *shlex.split(os.environ.get("CRYPDOM_SCHED_FLAGS", "")),
     "-Wno-error", "-Wno-unused-command-line-argument",
 ]
