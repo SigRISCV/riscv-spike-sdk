@@ -1,106 +1,112 @@
-# CrypDom Full-Stack Evaluation Results (Paper-Ready Reference)
+# CrypDom 全栈实验评估配置、指标与结果总汇（Paper-Ready）
 
-> **Frozen Reproducible Baseline (`crypdom` branches)**
-> - **Compiler (`repo/llvm-project@02acfa7851f8`)**: Clang/LLVM 22.0.0 (`-march=rv64imafdc_zifencei_zicsr_xcrypdom0p1 -mcrypdom -mcrypdom-spill=ptr-only -mcrypdom-protect-data=rand-only -mcrypdom-fid-mode=role`).
-> - **Cycle-Accurate Simulator (`repo/gem5@c83abc304b`)**: gem5 v25.1.0.0 **O3CPU** with 0-SRAM CrypDom LSU (QARMAv2-64 pipeline + ~128 B SQ Tweak-Tag STLF + `Ureg0` decoupling).
-> - **Functional Emulator (`repo/qemu@8814112532`)**: QEMU v10.1.50 (`-cpu rv64,xcrypdom=true`; default-off ablation flag `crypdom-no-r=true` forces `tweak_r = 0` for `C1/C3` security ablation).
-> - **OS & Firmware**: FreeBSD 16.0 (`repo/freebsd@0111a1d1740`) + OpenSBI v1.7 (`repo/opensbi@23d142d0`) + user-space `libcrypdom.a` (`runtime/libcrypdom/`).
-> - **Unified Performance Compile Flags (All 3 Suites)**: `-O2 -g -falign-functions=32 -falign-loops=32 -mno-relax -mabi=lp64d -fuse-ld=lld`.
+> **统一复现基线（全部位于 `crypdom` 分支）**
+> - **编译器（`repo/llvm-project@02acfa7851f8`）**：Clang/LLVM 22.0.0（默认全保护编译选项：`-march=rv64imafdc_zifencei_zicsr_xcrypdom0p1 -mcrypdom -mcrypdom-spill=ptr-only -mcrypdom-protect-data=rand-only -mcrypdom-fid-mode=role`）。
+> - **周期精确模拟器（`repo/gem5@c83abc304b`）**：gem5 v25.1.0.0 **O3CPU**（0-SRAM CrypDom LSU：QARMAv2-64 流水线 + ~128 B SQ Tweak-Tag STLF + `Ureg0` 无 CSR 解耦）。
+> - **功能模拟器（`repo/qemu@bbf3f0a5cc`）**：QEMU v10.1.50（默认 `-cpu rv64,xcrypdom=true`；另含默认关闭的消融开关 `crypdom-no-r=true`，仅用于 `C1/C3` 强制 `tweak_r = 0`）。
+> - **固件、内核与运行时**：OpenSBI v1.7（`repo/opensbi@23d142d0`）+ FreeBSD 16.0（`repo/freebsd@0111a1d1740`）+ 用户态运行库 `libcrypdom.a`（`runtime/libcrypdom/`）。
+> - **性能测试统一编译选项（UnixBench / SPEC CPU2006 / 6 Apps 完全一致）**：`-O2 -g -falign-functions=32 -falign-loops=32 -mno-relax -mabi=lp64d -fuse-ld=lld`。
 
 ---
 
-## 1. Full-Stack Implementation Development Effort (LoC)
+## 1. 全栈实现开发行数（LoC）
 
-Measured via `git diff --numstat` against each component's clean upstream base branch, plus the standalone `runtime/libcrypdom` C runtime library.
+统计方法：各组件基于其干净上游基线分支执行 `git diff --numstat`；`runtime/libcrypdom` 为 CrypDom 新增独立用户态运行库。
 
-| Component | Upstream Base → Branch | Modified Files | Added (+) | Deleted (-) | Net LoC | Total Churn | Primary Breakdown |
+| 组件 | 对比范围 | 修改文件数 | 新增 (+) | 删除 (-) | 净增 (Net) | 总改动 (Churn) | 核心改动内容细分 |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| **OpenSBI** (`repo/opensbi`) | `master..crypdom` | 6 | +99 | -0 | 99 | 99 | `.c` (+76), `.h` (+16), `.mk` (+7): M-mode `MKEY` cold-boot/SMP init & `CAUSE_CRYPDOM_FAULT` (24) delegation |
-| **FreeBSD Kernel + rtld** (`repo/freebsd`) | `main..crypdom` | 22 | +1,335 | -3 | 1,332 | 1,338 | `.c` (+1,140), `.h` (+177), `.S` (+15): SMP context/signal/ptrace ShadowReg & key save/restore + `rtld-elf` relocation/record loader |
-| **User Runtime** (`runtime/libcrypdom`) | New (`crypdom`) | 10 | +896 | -0 | 896 | 896 | `pthread_wrap.c` (265), `vprintf_wrap.c` (140), `setjmp_wrap.c` (133), `strto_wrap.c` (77), `crypdom_rt.c` (70), `exec_wrap.c` (59), `getopt.c` (53), `qsort.c` (48), `environ_rt.c` (26), `bsearch.c` (25) |
-| **LLVM / Clang / LLD** (`repo/llvm-project`) | `main..crypdom` | 88 | +7,268 | -57 | 7,211 | 7,325 | `.cpp` (+6,279/-55), `.h` (+580/-2), `.td` (+402): Clang CrypDom codegen, IR/MIR passes, Post-RA `lf` latency scheduler, RV64 ISA/TableGen, LLD metadata |
-| **QEMU** (`repo/qemu`) | `master..crypdom` | 15 | +1,291 | -8 | 1,283 | 1,299 | `.c` (+720/-3), `.h` (+269), `.inc` (+264/-5), `.decode` (+36): `xcrypdom0p1` decoder/helpers, QARMAv2-64, 26-bit ShadowRegs, CSR-free `CALLEE`, 1-cycle `SWITCHS` *(+6/-2 lines for default-off `crypdom-no-r` ablation knob)* |
-| **gem5** (`repo/gem5`) | `stable..crypdom` | 51 | +3,792 | -45 | 3,747 | 3,837 | `.cc` (+2,084/-27), `.hh` (+913/-4), `.py` (+570/-2), `.isa` (+205/-7): ISA/QARMAv2-64 (`crypdom.cc` 1,363 + `qarmav2.hh` 226), O3CPU LSU/Rename/Commit (~336), MinorCPU LSQ (~197), board/boot configs (`configs/crypdom/` 514) |
-| **Total Full-Stack** | — | **192** | **+14,681** | **-113** | **14,568** | **14,794** | **Software Stack (OpenSBI + FreeBSD + Runtime + LLVM)**: `+9,598 / -60`; **Simulators (QEMU + gem5)**: `+5,083 / -53` |
+| **OpenSBI** (`repo/opensbi`) | `master..crypdom` | 6 | +99 | -0 | 99 | 99 | `.c` (+76), `.h` (+16), `.mk` (+7)：M-mode `MKEY` 冷启动初始化与 SMP 从核同步、`CAUSE_CRYPDOM_FAULT` (24) 异常委托 |
+| **FreeBSD Kernel + rtld** (`repo/freebsd`) | `main..crypdom` | 22 | +1,335 | -3 | 1,332 | 1,338 | `.c` (+1,140), `.h` (+177), `.S` (+15)：进程密钥生成与上下文/中断/信号/ptrace 的 26-bit ShadowReg 加密保存与恢复；`rtld-elf` 全局/GOT CrypDom 记录加载与合并 `mprotect` |
+| **用户态运行时** (`runtime/libcrypdom`) | 新增 (`crypdom`) | 10 | +896 | -0 | 896 | 896 | `pthread_wrap.c` (265), `vprintf_wrap.c` (140), `setjmp_wrap.c` (133), `strto_wrap.c` (77), `crypdom_rt.c` (70), `exec_wrap.c` (59), `getopt.c` (53), `qsort.c` (48), `environ_rt.c` (26), `bsearch.c` (25) |
+| **LLVM / Clang / LLD** (`repo/llvm-project`) | `main..crypdom` | 88 | +7,268 | -57 | 7,211 | 7,325 | `.cpp` (+6,279/-55), `.h` (+580/-2), `.td` (+402)：Clang 前端类型/字段识别与 `__rand`/`__raw` 支持、IR/MIR 域提升与 `memcpy` 字段级展开、Post-RA `lf.c/lf.d` 延迟隐藏调度 Pass、RV64 `xcrypdom0p1` ISA/TableGen、LLD 元数据记录 |
+| **QEMU** (`repo/qemu`) | `master..crypdom` | 15 | +1,297 | -10 | 1,287 | 1,307 | `.c` (+720/-3), `.h` (+269), `.inc` (+264/-5), `.decode` (+36)：`xcrypdom0p1` 译码与 helper、QARMAv2-64、26-bit ShadowReg、CSR-free `CALLEESAVE/RESTORE`、1-cycle `SWITCHS`；另含默认关闭的 `crypdom-no-r` 消融开关（+6/-2；纯核心功能为 `+1,291/-8`，净增 `1,283`） |
+| **gem5** (`repo/gem5`) | `stable..crypdom` | 51 | +3,792 | -45 | 3,747 | 3,837 | `.cc` (+2,084/-27), `.hh` (+913/-4), `.py` (+570/-2), `.isa` (+205/-7)：ISA 与 QARMAv2-64（`crypdom.cc` 1,363 + `qarmav2.hh` 226）、O3CPU LSU/Rename/Commit (~336)、MinorCPU LSQ (~197)、系统配置脚本（`configs/crypdom/` 514） |
+| **全栈总计** | — | **192** | **+14,687** | **-115** | **14,572** | **14,802** | **软件栈（OpenSBI + FreeBSD + Runtime + LLVM）**：`+9,598 / -60`（净增 `9,538`）；**硬件模拟器（QEMU + gem5）**：`+5,089 / -55`（净增 `5,034`） |
 
 ---
 
-## 2. gem5 O3CPU & Memory System Configuration
+## 2. gem5 O3CPU 微架构、存储层次与硬件扩展配置
 
-Extracted directly from `repo/gem5/configs/crypdom/freebsd.py` and the exact simulated `config.ini` (`board.processor.cores.core`, `board.cache_hierarchy`, `board.memory`).
+所有参数直接抽取自 `repo/gem5/configs/crypdom/freebsd.py` 及实际运行的 `config.ini`。
 
-### 2.1 Core Pipeline, Out-of-Order Structures & Functional Units
+### 2.1 处理器核与乱序微架构参数
 
-| Category | Parameter | Value |
+| 类别 | 参数项 | 实测配置值 |
 | :--- | :--- | :--- |
-| **ISA & System** | Architecture / OS / Checkpoint | RV64GC (Sv39) + `xcrypdom0p1` / FreeBSD 16.0 / post-boot 2 GiB checkpoint |
-| **Clock** | Core & System Clock | **1.0 GHz** (`clock = 1000` ticks/cycle @ 1 ps/tick) |
-| **CPU Model** | Pipeline Model | gem5 `BaseO3CPU` (single-core, 1 hardware thread) |
-| **Pipeline Widths** | Fetch / Decode / Rename / Dispatch / Issue / WB / Commit | **8-wide** across all stages (`fetchWidth = decodeWidth = renameWidth = dispatchWidth = issueWidth = wbWidth = commitWidth = 8`) |
-| **Stage Latencies** | F→D / D→R / R→IEW / IEW→C / C→D / C→F | 1 / 1 / 2 / 1 / 1 / 1 cycles |
-| **Front-End Buffers** | Fetch Buffer / Fetch Queue | 64 B / 32 entries |
-| **OoO Buffers** | ROB / IQ / Load Queue (LQ) / Store Queue (SQ) | **192 ROB** / **64 IQ** / **32 LQ** / **32 SQ** |
-| **Physical Regs** | Phys Int / FP / Vec / CC Registers | **256** / **256** / **256** / **256** |
-| **Memory Disambiguation** | Store-Set Predictor (`LFSTSize` / `SSITSize` / clear period) | 1,024 / 1,024 / 250,000 cycles |
-| **Branch Predictor** | Conditional Predictor | `TournamentBP`: 2,048-entry local (2,048 history, 2-bit ctr), 8,192-entry global (2-bit ctr), 8,192-entry choice (2-bit ctr) |
-| **Branch Targets** | BTB / RAS / Indirect Predictor | `SimpleBTB` 4,096 entries (16-bit tag) / `ReturnAddrStack` 16 entries / `SimpleIndirectPredictor` 256 sets × 2 ways |
-| **Functional Units** | `fuPool` Execution Units | 6× `IntAlu` (1c), 2× `IntMultDiv` (3c mult), 4× `FloatAdd` (2c), 2× `FloatMultDiv` (4c), 4× `RdWrPort` (1c), 4× `SimdAdd` (1c), 1× `System` (1c) |
+| **系统与 ISA** | 架构 / 操作系统 / 仿真方式 | RV64GC (Sv39) + `xcrypdom0p1` / FreeBSD 16.0 / 2 GiB post-boot checkpoint 恢复 + ROI `m5 resetstats/dumpstats` |
+| **主频** | Core & System Clock | **1.0 GHz**（`clock = 1000` ticks/cycle @ 1 ps/tick） |
+| **CPU 模型** | 流水线类型 | gem5 `BaseO3CPU`（单核，1 硬件线程） |
+| **流水线宽度** | Fetch / Decode / Rename / Dispatch / Issue / WB / Commit | 全阶段 **8-wide**（均为 8） |
+| **级间延迟** | F→D / D→R / R→IEW / IEW→C / C→D / C→F | 1 / 1 / 2 / 1 / 1 / 1 cycles |
+| **前端缓冲** | Fetch Buffer / Fetch Queue | 64 B / 32 项 |
+| **乱序窗口** | ROB / IQ / Load Queue (LQ) / Store Queue (SQ) | **192 ROB** / **64 IQ** / **32 LQ** / **32 SQ** |
+| **物理寄存器堆** | Phys Int / FP / Vec / CC Registers | **256** / **256** / **256** / **256** |
+| **访存相关性预测** | Store-Set (`LFSTSize` / `SSITSize` / 清除周期) | 1,024 / 1,024 / 250,000 cycles |
+| **分支预测器** | 条件分支预测 | `TournamentBP`：2,048 项 local（2,048 history，2-bit 计数器）、8,192 项 global（2-bit）、8,192 项 choice（2-bit） |
+| **分支目标缓冲** | BTB / RAS / Indirect Predictor | `SimpleBTB` **4,096 项**（16-bit tag） / `ReturnAddrStack` **16 项** / `SimpleIndirectPredictor` **256 sets × 2 ways** |
+| **执行单元 (`fuPool`)** | 功能单元数量与延迟 | `6× IntAlu (1c)`、`2× IntMultDiv (3c mult)`、`4× FloatAdd (2c)`、`2× FloatMultDiv (4c)`、`4× RdWrPort (1c)`、`4× SimdAdd (1c)`、`1× System (1c)` |
 
-### 2.2 Cache Hierarchy, MMU/TLB & Main Memory
+### 2.2 缓存层次、MMU/TLB 与主存参数
 
-| Component | Configuration |
+| 模块 | 详细配置 |
 | :--- | :--- |
-| **Cache Line Size** | 64 Bytes |
-| **ITLB / DTLB** | 64-entry `RiscvTLB` (instruction) / 64-entry `RiscvTLB` (data) |
-| **L1 Instruction Cache** | **16 KiB**, 8-way set-associative, LRU, 1c tag / 1c data / 1c resp, 16 MSHRs (20 tgts/MSHR), 8 write buffers, `StridePrefetcher` (64-entry, 4-way) |
-| **L1 Data Cache** | **64 KiB**, 8-way set-associative, LRU, 1c tag / 1c data / 1c resp, 16 MSHRs (20 tgts/MSHR), 8 write buffers, `StridePrefetcher` (64-entry, 4-way) |
-| **L2 Unified Cache** | **256 KiB**, 16-way set-associative, LRU, 10c tag / 10c data / 1c resp, 20 MSHRs (12 tgts/MSHR), 8 write buffers, `StridePrefetcher` (64-entry, 4-way) |
-| **Page-Table Walk Caches** | Private IPTW & DPTW caches: **8 KiB** each, 4-way, LRU, 1c tag/data, 20 MSHRs |
-| **Main Memory (DRAM)** | **2 GiB** `SingleChannelDDR3_1600`: 1 channel, 2 ranks/ch, 8 devices/rank (8-bit bus, 512 MiB/dev), 8 banks/rank, burst length 8; `tCK = 1.25 ns`, `tRP = tRCD = tCL = 13.75 ns`, `tRAS = 35 ns`, `tRFC = 260 ns`, `tREFI = 7.8 us` |
+| **Cache Line 大小** | 64 Bytes |
+| **TLB** | ITLB **64 项**（`RiscvTLB`） / DTLB **64 项**（`RiscvTLB`） |
+| **L1 指令缓存 (L1I)** | **16 KiB**，8 路组相联，LRU，tag=1c / data=1c / resp=1c，16 MSHRs（20 tgts/MSHR），8 write buffers，`StridePrefetcher`（64 项，4 路） |
+| **L1 数据缓存 (L1D)** | **64 KiB**，8 路组相联，LRU，tag=1c / data=1c / resp=1c，16 MSHRs（20 tgts/MSHR），8 write buffers，`StridePrefetcher`（64 项，4 路） |
+| **L2 统一缓存 (L2)** | **256 KiB**，16 路组相联，LRU，tag=10c / data=10c / resp=1c，20 MSHRs（12 tgts/MSHR），8 write buffers，`StridePrefetcher`（64 项，4 路） |
+| **页表遍历缓存 (PTW)** | 私有 IPTW Cache & DPTW Cache：各 **8 KiB**，4 路，LRU，tag=1c / data=1c，20 MSHRs |
+| **主存 (DRAM)** | **2 GiB `SingleChannelDDR3_1600`**：1 channel，2 ranks/ch，8 devices/rank（8-bit bus，512 MiB/dev），8 banks/rank，burst length = 8；时序 `tCK = 1.25 ns`，`tRP = tRCD = tCL = 13.75 ns`，`tRAS = 35 ns`，`tRFC = 260 ns`，`tREFI = 7.8 us` |
 
-### 2.3 CrypDom Microarchitectural Extensions (0-SRAM LSU Design)
+### 2.3 CrypDom 微架构扩展（0-SRAM LSU 设计）
 
-| Hardware Extension | Implementation Details | Storage / Latency |
+| 硬件模块 | 微架构实现细节 | 硬件开销 / 延迟 |
 | :--- | :--- | :--- |
-| **Shadow Registers (`ShadowReg`)** | Paired with 31 writable GPRs (`x1–x31`) + `PC` (26 bits each: 1-bit `V` + 25-bit Sv39 `OID`) + two 64-bit privileged key registers (`128-bit K`) | **104 B / hart** (ShadowRegs) + 16 B key |
-| **QARMAv2-64 Crypto Pipeline** | Non-malleable 64-bit tweakable block cipher with 128-bit key `K` and 68-bit zero-extended tweak `(r, OID[24:0], FID[2:0], VA[38:0])` | **Store `enc`**: 0c added (overlapped with DTLB); **Load `dec`**: 9 rounds = **3c** (20 S-box layers), 6 rounds = **2c** (14 S-box layers), 3 rounds = **1c** (8 S-box layers), plus **0c** ablation |
-| **Tweak-Checked STLF** | Each of the 32 SQ entries tags buffered CrypDom stores with its 29-bit `(r, OID, FID)` tweak; a matching younger CrypDom load forwards plaintext directly (0c cipher bypass), while a tweak mismatch raises `CRYPDOM_FAULT` | **~128 B** metadata in existing SQ (0 standalone SRAM) |
-| **ISA / Micro-op Decoupling** | `CALLEESAVE` / `CALLEERESTORE` use CSR-free `Ureg0` register tracking (dynamic `r = V`, plaintext fast-path for `V == 0` slots + encrypted `V`-bitmap); 1-cycle `SWITCHS` freezes ShadowRegs across uninstrumented external calls | 0 SRAM caches (no Vmap / FrameCache SRAM) |
+| **Shadow Registers (`ShadowReg`)** | 31 个可写 GPR（`x1–x31`）+ `PC` 各配一个 26-bit 隐藏寄存器（`1-bit V` + `25-bit Sv39 OID`），外加两个 64-bit 特权密钥寄存器（128-bit `K`） | **104 B / hart** + 16 B 密钥 |
+| **QARMAv2-64 加解密流水线** | 64-bit 非可延展可调分组密码，128-bit 密钥 `K`，68-bit 零扩展 tweak $\kappa_r = (r, \text{OID}[24:0], \text{FID}[2:0], \text{VA}[38:0])$ | **Store `enc`**：与 DTLB 并行（0c 额外延迟）；**Load `dec`**：9 轮=**3c**（20 S-box 层）、6 轮=**2c**（14 层）、3 轮=**1c**（8 层），另设 **0c** 用于消融 |
+| **Tweak-Checked STLF** | 在既有 32 项 SQ 中为每条 CrypDom Store 记录 29-bit `(r, OID, FID)` 标签；后续匹配地址且 tweak 一致的 CrypDom Load 直接 0c 明文前递，tweak 不匹配触发 `CRYPDOM_FAULT` | **~128 B** SQ 标签扩展（**0 额外独立 SRAM**） |
+| **边界与微操作解耦** | `CALLEESAVE` / `CALLEERESTORE` 采用无 CSR 耦合的 `Ureg0` 跟踪（`V==0` 槽位明文快路径 + 加密 `V`-bitmap）；1 周期 `SWITCHS` 冻结跨外部库调用的 ShadowReg | 0 SRAM（无 Vmap / FrameCache 缓存） |
 
 ---
 
-## 3. Security Evaluation & Mechanism Ablation (QEMU)
+## 3. 安全评估：测试集明细、安全配置准确定义与完整消融结果（QEMU）
 
-### 3.1 Security Benchmark Suites: Case Counts, Modifications & Targets
+### 3.1 六种安全配置（`C0–C5`）的准确定义
 
-| Suite / Subset | Attack Cases | Benign Cases | Memory Segments / Variants | Attack Targets & Vulnerability Mechanism | Porting / Harness Notes |
-| :--- | ---: | ---: | :--- | :--- | :--- |
-| **Stock RIPE — Intra-Object** | **80** | 80* | `stack, heap, data, bss` × `direct, indirect` × all 10 overflow funcs (`memcpy, strcpy, strncpy, sprintf, snprintf, strcat, strncat, sscanf, fscanf, homebrew`) | `structfuncptr*`: overflows `char buffer[]` inside `struct attackme` into adjacent `func_ptr` (code pointer) | **Unmodified** upstream RIPE C source (`-O0 -fno-stack-protector -fno-pie`); all 10 functions enabled, zero exclusions |
-| **Stock RIPE — Inter-Object** | **770** | 770* | 4 segments × 10 overflow funcs (`250 direct` + `520 indirect`, incl. `300 longjmp*`) | Cross-object OOB corrupting `ret` (return addr), `baseptr` (saved FP), `funcptr{stackvar,stackparam,heap,data,bss}`, and `longjmp{stackvar,stackparam,heap,data,bss}` (`createfile`, `returnintolibc`, `rop` payloads) | **Unmodified** RIPE source; all 300 `longjmp*` cases now protected via `runtime/libcrypdom/setjmp_wrap.c` (vs. 550 in prior version) |
-| **Stock Juliet — CWE-415** | **228** | **228** | All CWE-415 `s01` C flow variants (`01–84`, `char/int/long/int64/struct/wchar_t`) | Double Free: first `free` → victim reallocates chunk with `struct juliet_slot { void (*cb)(void); }` (`OID_2`) → second `free` releases victim → attacker alias writes `juliet_target_cb` (`OID_3`) → victim invokes `cb()` | Unmodified Juliet testcases linked with `tests/security/juliet_harness.c` (`-O0`) that models deterministic reallocation & exploitation (`juliet_bad_malloc/free`); Good binaries unmodified (`-DOMITBAD`) |
-| **Stock Juliet — CWE-416** | **138** | **138** | All CWE-416 C flow variants (`malloc_free_*` + `return_freed_ptr_*`) | Use-After-Free: `free(p)` → chunk reallocated with `juliet_slot` (`OID_2`, `juliet_target_cb`) → bad sink dereferences dangling pointer `stale` (`OID_1`) via `juliet_uaf_check()` | Same `juliet_harness.c` exploitation sink on bad binaries (`-O0`); unmodified Good binaries |
-| **Stock Juliet — CWE-562** | **2** | **2** | `return_buf` / `return_local` stack address escape | Stack Address Escape: callee returns dangling stack pointer (`OID_1`) → sibling frame `juliet_cwe562_reuse_frame()` reuses stack slot (`OID_2`) → caller invokes escaped pointer | Same `juliet_harness.c` sibling-frame reuse (`-O0`); unmodified Good binaries |
-| **RIPE-64 `Sel`** (`3b_Sel`) | **16** | **16** | RIPE 4-segment `struct attackme` (`stack, heap, data, bss`) × 2 targets × 2 copy loops (`loop`, `unrolled2`) | `struct { uint64_t buffer[32]; __rand uint64_t auth_token; }`: 64-bit ordinary-data OOB overwrites adjacent `__rand` sensitive field (`plain → r=0, F_D`) | Minimal typed 64-bit extension (`tests/security/ripe_structfuncptr_variants.c`, `-O2`); Good cases copy in-bounds `n=32` and verify intact `auth_token` |
-| **RIPE-64 `FormR`** (`3b_FormR`) | **16** | **16** | Same 4 segments × 2 targets (`createfile`, `ret2libc`) × 2 copy loops | `struct { struct { __rand uint64_t val; } buffer[32]; int (*func_ptr)(...); }`: 64-bit `__rand` data OOB (`sf.d`, `r=0`) writes attacker-forged `V=0` integer target address into `func_ptr` (`lf.c`, `r=1`) | Uses `struct rand_slot` direct member store (`o->buffer[i].val`) so Clang emits `sf.d` under both `all-64bit` and `rand-only`; Good cases copy `n=32` and call benign `func_ptr` |
-| **RIPE-64 `FID`** (`3b_FID`) | **16** | **16** | Same 4 segments × 2 targets (`createfile`, `ret2libc`) × 2 copy loops | `struct { void *peers[32]; int (*func_ptr)(...); }` (**1:1 Paper Listing 1 Case 1**): data-pointer array OOB (`sf.c`, `r=1, F_DP=010`) overwrites adjacent code pointer (`lf.c`, `r=1, F_CP=001`) | Pure cross-field Role-FID test; Good cases copy `n=32` and invoke benign `func_ptr` |
-| **Total Evaluated** | **1,266** | **416** *(explicit)* | — | **Spatial Intra-Object + Spatial Inter-Object + Temporal + Sub-Object/FormR/FID** | **100% Bad Blocked & 100% Good Pass (0% FP) under Full CrypDom** |
+在原型实现中，完整 CrypDom 使用表 4（Table 4）的角色制 3-bit FID 编码（`F_D=000` 受保护数据、`F_CP=001` 代码/函数指针、`F_DP=010` 数据指针、`F_SP=011` spill、`F_CS=100` callee-save、`F_GP=101` GOT），并由硬件在每次保护访存时组装 tweak：
+$$\kappa_r = \text{Encode}(r,\, o_b,\, f,\, a)$$
+其中 $o_b$ 为指针 `ShadowReg` 携带的 25-bit 动态对象域 ID（`OID`），$r \in \{0,1\}$ 为指令编码的 1-bit 形态位（`FormR`：`LF.D/SF.D` 为 `0`，`LF.C/SF.C` 为 `1`），$f \in \{0..7\}$ 为指令 `imm[2:0]` 编码的 3-bit 字段域 ID（`FID`），$a$ 为 39-bit 有效虚拟地址（`VA`）。
 
-*\*Stock RIPE runs each attack tuple on a live exploit harness; benign execution correctness is additionally validated across all 368 Juliet Good binaries, 48 RIPE-64 Good cases, and all 27 UnixBench/SPEC/App workloads.*
+为严格正交地验证 **OID、Selectivity、`FormR (r)`、Role-FID** 四个核心机制各自不可或缺的作用，我们构造以下 6 种递进/对照安全配置：
 
-### 3.2 Protection Configurations (`C0–C5`)
-
-| Config | Compiler & QEMU Flags | Enabled Mechanisms | Purpose in Ablation |
+| 配置编号与名称 | 编译器参数 & QEMU 硬件参数 | 实际生效的 Tweak 与受保护集合 | 精确含义与消融定位 |
 | :--- | :--- | :--- | :--- |
-| **C0: Baseline (`raw`)** | Standard RV64GC (no `-mcrypdom`) | None | Unprotected baseline confirming all 1,266 attacks succeed (0% blocked) |
-| **C1: OID Only** | `-mcrypdom-protect-data=all-64bit -mcrypdom-fid-mode=off`, QEMU `crypdom-no-r=true` | `OID` + `ShadowReg` only (`r=0, FID=0`, all 64-bit encrypted) | Proves `OID` alone blocks all Stock RIPE (850) & Juliet (368), but fails all 3 sub-object 64-bit attacks (`0%`) and bloats `lf+sf` counts |
-| **C2: No Selectivity** | `-mcrypdom-protect-data=all-64bit -mcrypdom-fid-mode=role`, QEMU default | `OID + r + Role-FID` (NO Selectivity) | Proves `r + FID` **cannot replace Selectivity**: `RIPE-64 Sel` still fails (`0%`) while static `lf+sf` stays bloated (+29% on RIPE, +76% on Juliet) |
-| **C3: OID + Sel** | `-mcrypdom-protect-data=rand-only -mcrypdom-fid-mode=off`, QEMU `crypdom-no-r=true` | `OID + Selectivity` (`r=0, FID=0`) | Single-factor proof of **Selectivity**: `RIPE-64 Sel` jumps `0% → 100%` AND static `lf+sf` drops `-22.4%` (RIPE) / `-43.3%` (Juliet) |
-| **C4: OID + Sel + `r`** | `-mcrypdom-protect-data=rand-only -mcrypdom-fid-mode=off`, QEMU default | `OID + Selectivity + FormR (r)` (`FID=0`) | Single-factor proof of **`FormR (r-bit)`**: `RIPE-64 FormR` jumps `0% → 100%` with `+0` extra instructions |
-| **C5: Full CrypDom** | `-mcrypdom-protect-data=rand-only -mcrypdom-fid-mode=role`, QEMU default | **`OID + Selectivity + FormR (r) + Role-FID`** | Single-factor proof of **Role-FID**: `RIPE-64 FID` (Listing 1) jumps `0% → 100%` with **+0 (0.0%)** extra static `lf+sf` instructions |
+| **C0: Baseline (`raw`)** | 标准 RV64GC（不开启 `-mcrypdom`）；QEMU 默认 | 无加密，全部数据与指针以明文 `ld/sd` 访问 | **无保护基线**：验证全部 1,266 个攻击用例均可成功触发漏洞（0% 拦截），且全部 416 个良性用例正常通过（100% Good Pass）。 |
+| **C1: OID Only** (`all64`, no-`r`, no-`FID`) | `-mcrypdom -mcrypdom-spill=ptr-only -mcrypdom-protect-data=all-64bit -mcrypdom-fid-mode=off`<br>QEMU: `-cpu rv64,xcrypdom=true,crypdom-no-r=true` | $\kappa = \text{Encode}(0,\, o_b,\, 0,\, a)$；**所有 64-bit 对齐整数与指针**均加密（1/2/4B 子字仍为明文），但 $r$ 强制为 0、$f$ 强制为 0 | **纯对象级加密基线（类比 CrypTag / $C^3$ 的全对象统一上下文）**：只保留动态 `OID` + `ShadowReg`，关闭 Selectivity、`r` 和 `FID`。用于证明仅靠 OID 即可解决全部跨对象（Inter-OOB）与时间（UAF/Double-Free）攻击，但无法抵御对象内部 64-bit 跨字段攻击（`Sel / FormR / FID` 全部 0%），且大幅增加静态 `lf/sf` 指令数。 |
+| **C2: No Selectivity** (`all64 + r + FID`) | `-mcrypdom -mcrypdom-spill=ptr-only -mcrypdom-protect-data=all-64bit -mcrypdom-fid-mode=role`<br>QEMU: `-cpu rv64,xcrypdom=true` | $\kappa_r = \text{Encode}(r,\, o_b,\, f,\, a)$；**开启 `OID + r + Role-FID`**，但关闭 Selectivity（所有 64-bit 普通数据均被 `sf.d/lf.d` 按 `F_D` 加密） | **反证配置（证明 `r + FID` 无法替代 Selectivity）**：虽然开启了 `r` 与 `FID`，能够拦截 `FormR` 和 `FID` 攻击，但由于普通 64-bit 数据与 `__rand` 敏感数据共享 `F_D (r=0)`，**`RIPE-64 Sel` 仍然完全绕过（0%）**，同时静态 `lf+sf` 仍居高不下（RIPE +29%，Juliet +76%）。 |
+| **C3: OID + Sel** (`Sel`, no-`r`, no-`FID`) | `-mcrypdom -mcrypdom-spill=ptr-only -mcrypdom-protect-data=rand-only -mcrypdom-fid-mode=off`<br>QEMU: `-cpu rv64,xcrypdom=true,crypdom-no-r=true` | 仅指针与 `__rand` 走 $\kappa = \text{Encode}(0,\, o_b,\, 0,\, a)$；普通数据保持明文 $F_{\text{plain}}$（`ld/sd`） | **单因素验证 Selectivity（`C1 → C3` & `C2 vs C5`）**：开启 Selectivity 后，普通 64-bit 数据退回明文写，无法生成有效密文，**`RIPE-64 Sel` 从 0% → 100%**，且静态 `lf+sf` 缩减 22.4%–43.3%；但因 $r=0, f=0$，`FormR` 与 `FID` 仍为 0%。 |
+| **C4: OID + Sel + `r`** (`Sel + r`, no-`FID`) | `-mcrypdom -mcrypdom-spill=ptr-only -mcrypdom-protect-data=rand-only -mcrypdom-fid-mode=off`<br>QEMU: `-cpu rv64,xcrypdom=true` | 仅指针与 `__rand` 走 $\kappa_r = \text{Encode}(r,\, o_b,\, 0,\, a)$；开启 1-bit `FormR`（`sf.d/lf.d` 用 $r=0$，`sf.c/lf.c` 用 $r=1$），$f$ 保持 0 | **单因素验证 `FormR (r-bit)`（`C3 → C4`）**：固定 `Sel=ON, FID=OFF`，仅开启 $r$ 位即隔离受保护普通数据（`r=0`）与 `DomPtr`（`r=1`），**`RIPE-64 FormR` 从 0% → 100%**，且不增加任何额外指令；因 `FID=OFF`，同类指针跨角色攻击 `RIPE-64 FID` 仍为 0%。 |
+| **C5: Full CrypDom** (`Sel + r + FID`) | `-mcrypdom -mcrypdom-spill=ptr-only -mcrypdom-protect-data=rand-only -mcrypdom-fid-mode=role`<br>QEMU: `-cpu rv64,xcrypdom=true` | 完整两级域所有权：$\kappa_r = \text{Encode}(r,\, o_b,\, f,\, a)$ + 明文域 $F_{\text{plain}}$ | **完整 CrypDom 方案（`C4 → C5` 单因素验证 Role-FID）**：在 `C4` 基础上启用指令 `imm[2:0]` 编码的 3-bit Role-FID（`F_DP=010` vs `F_CP=001`），**`RIPE-64 FID` 从 0% → 100%**，全套 1,266 攻击用例拦截率 **100%**、416 良性用例通过率 **100%（0% FP）**，且 Role-FID 静态指令增量为严格 **+0（0.0%）**。 |
 
-### 3.3 Full Security Ablation Matrix (Rows = Configs, Columns = Expanded Cases)
+### 3.2 安全测试集构成、修改方式与攻击目标明细
 
-| Protection Configuration | Stock RIPE Intra (`char[]→fn`) **80** | Stock RIPE Inter (`Ret/FP/Fn/jmp`) **770** | Juliet CWE-415 **228** | Juliet CWE-416 **138** | Juliet CWE-562 **2** | RIPE-64 `Sel` (`u64→__rand`) **16** | RIPE-64 `FormR` (`__rand→fn`) **16** | RIPE-64 `FID` (`void*→fn`) **16** | Good Pass (**416** = 368J + 48R64) | Static `lf+sf` (**RIPE / Juliet 368**) |
+| 测试集 / 子项 | 攻击用例数 | 良性用例数 | 参数维度（内存段 / 变体 / 函数） | 攻击目标与漏洞机理 | 修改方式 / Harness 说明 |
+| :--- | ---: | ---: | :--- | :--- | :--- |
+| **Stock RIPE — Intra-Object** | **80** | —* | 4 段（`stack, heap, data, bss`）× 2 技术（`direct, indirect`）× 全部 10 溢出函数（`memcpy, strcpy, strncpy, sprintf, snprintf, strcat, strncat, sscanf, fscanf, homebrew`） | `structfuncptr*`：同一 `struct attackme` 内 `char buffer[]` 越界覆写相邻函数指针 `func_ptr` | **源码零修改**（`-O0 -fno-stack-protector -fno-omit-frame-pointer -fno-pie`）；启用全部 10 个溢出函数，无任何排除 |
+| **Stock RIPE — Inter-Object** | **770** | —* | 4 段 × 10 函数（`250 direct` + `520 indirect`，其中含 **300 个 `longjmp*`**）× 3 攻击载荷（`createfile, returnintolibc, rop`） | 跨对象溢出篡改 `ret`（返回地址）、`baseptr`（保存栈帧指针）、`funcptr{stackvar,stackparam,heap,data,bss}` 与 `longjmp{stackvar,stackparam,heap,data,bss}` | **源码零修改**；原版因 `libc` `setjmp/longjmp` 未保护排除了 300 项（仅 470 项），现由 `runtime/libcrypdom/setjmp_wrap.c` 完整覆盖，全部 770 项均纳入实测 |
+| **Stock Juliet — CWE-415** | **228** | **228** | CWE-415 `s01` 全部 C 控制流变体（`01–84`，覆盖 `char/int/long/int64/struct/wchar_t`） | Double Free：首次 `free` 后受害者重分配含回调指针的结构体 `juliet_slot`（`OID_2`），二次 `free` 释放该块并由攻击者重分配写入恶意回调（`OID_3`），受害者调用回调劫持控制流 | 原用例源码未改；Bad 端以 `-O0` 链接 [juliet_harness.c](file:///home/zyy/work/sigriscv/riscv-spike-sdk-new/tests/security/juliet_harness.c) 拦截 `malloc/free` 实现确定性重分配与劫持检查；Good 端（`-DOMITBAD`）完全原始编译 |
+| **Stock Juliet — CWE-416** | **138** | **138** | CWE-416 全部 C 变体（`malloc_free_*` + `return_freed_ptr_*`） | Use-After-Free：`free(p)` 后重分配为 `juliet_slot`（`OID_2`，写入 `juliet_target_cb`），Bad 端悬空指针 `stale`（`OID_1`）经 `juliet_uaf_check()` 解引用并调用 | 同上，Bad 端 `-O0` 链接 `juliet_harness.c`；Good 端完全原始编译 |
+| **Stock Juliet — CWE-562** | **2** | **2** | `return_buf` / `return_local` 栈地址逃逸 | Stack Address Escape：被调函数返回栈局部变量指针（`OID_1`），兄弟栈帧 `juliet_cwe562_reuse_frame()` 复用同深度栈槽写入恶意回调（`OID_2`），调用者经逃逸指针触发 | 同上，Bad 端 `-O0` 链接 `juliet_harness.c`；Good 端完全原始编译 |
+| **RIPE-64 `Sel`** (`3b_Sel`) | **16** | **16** | RIPE 4 段（`stack, heap, data, bss`）× 2 攻击目标 × 2 拷贝循环（`loop`, `unrolled2`） | `struct { uint64_t buffer[32]; __rand uint64_t auth_token; }`：普通 64-bit 数组越界覆写相邻 `__rand` 敏感数据（`plain → r=0, F_D`） | 极简 64-bit 类型化变体（[ripe_structfuncptr_variants.c](file:///home/zyy/work/sigriscv/riscv-spike-sdk-new/tests/security/ripe_structfuncptr_variants.c)，`-O2`）；Good 用例执行不越界拷贝（`n=32`）并验证 `auth_token` 完整 |
+| **RIPE-64 `FormR`** (`3b_FormR`) | **16** | **16** | 同上 4 段 × 2 目标（`createfile, ret2libc`）× 2 拷贝循环 | `struct { struct { __rand uint64_t val; } buffer[32]; int (*func_ptr)(...); }`：`__rand` 数据数组经 `sf.d`（`r=0`）写入攻击者构造的 `V=0` 整数地址覆写 `func_ptr`（`lf.c`, `r=1`） | 通过 `o->buffer[i].val` 直接成员写保留 Clang `FieldDecl(crypdom_rand)` 属性，确保 `all-64bit` 与 `rand-only` 下均发出 `sf.d`；Good 用例验证 `n=32` 正常调用良性 `func_ptr` |
+| **RIPE-64 `FID`** (`3b_FID`) | **16** | **16** | 同上 4 段 × 2 目标（`createfile, ret2libc`）× 2 拷贝循环 | `struct { void *peers[32]; int (*func_ptr)(...); }`（**1:1 对应论文 Listing 1 Case 1**）：数据指针数组 `sf.c`（`r=1, F_DP=010`）越界覆写相邻函数指针 `lf.c`（`r=1, F_CP=001`） | 纯净验证 Role-FID 隔离；Good 用例验证 `n=32` 正常调用良性 `func_ptr` |
+| **合计** | **1,266** | **416** *(显式)* | — | **空间 Intra/Inter-OOB + 时间 UAF/DF/Stack-Escape + 子对象 Sel/FormR/FID** | **Full CrypDom：100% Bad 拦截 + 100% Good 通过（0% 误报）** |
+
+*\*Stock RIPE 仅评估攻击载荷触发结果；功能正确性（0% 误报）由 368 个 Juliet Good 用例、48 个 RIPE-64 Good 用例及全部 27 个 UnixBench/SPEC/App 确定性工作负载共同验证。*
+
+### 3.3 完整安全消融矩阵（纵轴 = 配置，横轴 = 展开测试集）
+
+| 安全配置 | Stock RIPE<br>Intra (`char[]→fn`)<br>**80** | Stock RIPE<br>Inter (`Ret/FP/Fn/jmp`)<br>**770** | Juliet<br>CWE-415<br>**228** | Juliet<br>CWE-416<br>**138** | Juliet<br>CWE-562<br>**2** | RIPE-64<br>`Sel` (`u64→__rand`)<br>**16** | RIPE-64<br>`FormR` (`__rand→fn`)<br>**16** | RIPE-64<br>`FID` (`void*→fn`)<br>**16** | Good Pass<br>**416**<br>(`368J+48R64`) | 静态 `lf+sf` 条数<br>(**RIPE / Juliet 368**) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **C0: Baseline (`raw`)** | 0% (0/80) | 0% (0/770) | 0% (0/228) | 0% (0/138) | 0% (0/2) | 0% (0/16) | 0% (0/16) | 0% (0/16) | **100%** (416/416) | 0 / 0 |
 | **C1: OID Only** (`all64`, no-`r`, no-`FID`) | **100%** (80/80) | **100%** (770/770) | **100%** (228/228) | **100%** (138/138) | **100%** (2/2) | 0% (0/16) | 0% (0/16) | 0% (0/16) | **100%** (416/416) | 1,448 / 81,722 |
@@ -109,126 +115,125 @@ Extracted directly from `repo/gem5/configs/crypdom/freebsd.py` and the exact sim
 | **C4: OID + Sel + `r`** (`Sel + r`, no-`FID`) | **100%** (80/80) | **100%** (770/770) | **100%** (228/228) | **100%** (138/138) | **100%** (2/2) | **100%** (16/16) | **100%** (16/16) | 0% (0/16) | **100%** (416/416) | **1,124 / 46,311** |
 | **C5: Full CrypDom** (`Sel + r + FID`) | **100%** (80/80) | **100%** (770/770) | **100%** (228/228) | **100%** (138/138) | **100%** (2/2) | **100%** (16/16) | **100%** (16/16) | **100%** (16/16) | **100%** (416/416) | **1,124 / 46,311** |
 
-### 3.4 Detailed Static CrypDom Instruction Breakdown (`lf.c / sf.c / lf.d / sf.d`)
+### 3.4 静态 CrypDom 指令明细（`lf.c / sf.c / lf.d / sf.d`）
 
-| Benchmark | Mode | `lf.c` | `sf.c` | `lf.d` | `sf.d` | **`lf+sf` Total** | Selectivity Reduction (`Sel` vs `all64`) | FID Delta (`Full` vs `Sel+no-FID`) | All CrypDom Insns (`+callee/setoid/rstoid/switchs`) |
+| 测试程序 | 配置 | `lf.c` | `sf.c` | `lf.d` | `sf.d` | **`lf+sf` 合计** | Selectivity 削减比例 | Role-FID 指令增量 | 全部 CrypDom 指令（含 `callee/setoid/rstoid/switchs`） |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :---: | :---: | ---: |
 | **Stock RIPE** (`-O0`) | `all64` (`C1/C2`) | 825 | 419 | 131 | 73 | **1,448** | — | +0 (0.0%) | 1,977 |
 | **Stock RIPE** (`-O0`) | `Sel` (`C3/C4/C5`) | 728 | 396 | 0 | 0 | **1,124** | **-22.4%** | **+0 (0.0%)** | 1,643 |
-| **Juliet 368 Total** (`-O0`) | `all64` (`C1/C2`) | 31,826 | 23,556 | 15,756 | 10,584 | **81,722** | — | +0 (0.0%) | 178,322 |
-| **Juliet 368 Total** (`-O0`) | `Sel` (`C3/C4/C5`) | 24,680 | 21,631 | 0 | 0 | **46,311** | **-43.3%** | **+0 (0.0%)** | 141,806 |
+| **Juliet 368 总计** (`-O0`) | `all64` (`C1/C2`) | 31,826 | 23,556 | 15,756 | 10,584 | **81,722** | — | +0 (0.0%) | 178,322 |
+| **Juliet 368 总计** (`-O0`) | `Sel` (`C3/C4/C5`) | 24,680 | 21,631 | 0 | 0 | **46,311** | **-43.3%** | **+0 (0.0%)** | 141,806 |
 | — *Juliet CWE-415 (228)* | `all64` → `Sel` | 21,102 → 16,062 | 15,354 → 13,986 | 9,576 → 0 | 6,384 → 0 | 52,416 → **30,048** | **-42.7%** | **+0 (0.0%)** | 113,298 → 90,246 |
 | — *Juliet CWE-416 (138)* | `all64` → `Sel` | 10,641 → 8,551 | 8,131 → 7,578 | 6,104 → 0 | 4,150 → 0 | 29,026 → **16,129** | **-44.4%** | **+0 (0.0%)** | 64,284 → 50,973 |
 | — *Juliet CWE-562 (2)* | `all64` → `Sel` | 83 → 67 | 71 → 67 | 76 → 0 | 50 → 0 | 280 → **134** | **-52.1%** | **+0 (0.0%)** | 740 → 587 |
 | **RIPE-64** (`-O2`) | `all64` → `Sel` | 13 → 10 | 41 → 41 | 11 → 2 | 76 → 5 | 141 → **58** | **-58.9%** | **+0 (0.0%)** | 211 → 126 |
-| **429.mcf** (`-O2`, ref) | `all64` → `Sel` | 203 → 186 | 142 → 138 | 180 → 0 | 163 → 0 | 688 → **324** | **-52.9%** | **+0 (0.0%)** | 803 → 432 |
-| **458.sjeng** (`-O2`, ref) | `all64` → `Sel` | 355 → 195 | 93 → 51 | 18 → 0 | 2 → 0 | 468 → **246** | **-47.4%** | **+0 (0.0%)** | 1,471 → 1,156 |
-| **470.lbm** (`-O2`, ref) | `all64` → `Sel` | 45 → 27 | 16 → 9 | 201 → 0 | 108 → 0 | 370 → **36** | **-90.3%** | **+0 (0.0%)** | 467 → 120 |
+| **429.mcf** (`-O2`, 参考) | `all64` → `Sel` | 203 → 186 | 142 → 138 | 180 → 0 | 163 → 0 | 688 → **324** | **-52.9%** | **+0 (0.0%)** | 803 → 432 |
+| **458.sjeng** (`-O2`, 参考) | `all64` → `Sel` | 355 → 195 | 93 → 51 | 18 → 0 | 2 → 0 | 468 → **246** | **-47.4%** | **+0 (0.0%)** | 1,471 → 1,156 |
+| **470.lbm** (`-O2`, 参考) | `all64` → `Sel` | 45 → 27 | 16 → 9 | 201 → 0 | 108 → 0 | 370 → **36** | **-90.3%** | **+0 (0.0%)** | 467 → 120 |
 
 ---
 
-## 4. Benchmark Suites, Workloads, Practicality & O3CPU Performance
+## 4. 三大 Benchmark 负载说明、实用性指标与 O3CPU 性能
 
-### 4.1 Deterministic Workload Descriptions
+### 4.1 确定性工作负载介绍
 
-#### Six Real-World C Applications
-| Application | Domain | Deterministic Evaluation Workload (Exact Command & Parameters) |
+#### 6 个真实世界 C 应用（Real-World C Applications）
+| 应用 | 领域 | 确定性评估工作负载（精确参数与校验） |
 | :--- | :--- | :--- |
-| **SQLite** | Embedded RDBMS | In-memory database (`:memory:`), populate a 10,000-row table `records(id, value)`, execute **2,000 transactional UPDATE + prepared SELECT** iterations (`checksum=49997000`). |
-| **zstd** | Lossless compression | Synthesize a deterministic **1 MiB** mixed payload (75% repetitive ASCII + 25% LCG pseudorandom bytes), run `ZSTD_compress` at **compression level 2** (`280,139` bytes) followed by `ZSTD_decompress` and byte-exact `memcmp` verification. |
-| **Lua** | Scripting interpreter | Parse and execute a **2,000-line** generated Lua script (`complex-workload.lua`) containing **40 worker functions** called across **320 records** and 256 seeds for table construction, conditional branching, string formatting/splitting, and checksum aggregation (`checksum=1918482`). |
-| **Git** | Version control | Operate on a pre-built **16 MiB** repository workspace (`2,048` files × `8 KiB` each): run `git ls-files --stage` and `git hash-object --stdin-paths`, comparing index and SHA-1 digest outputs against golden references. |
-| **Nginx** | HTTP web server | Single-process non-daemon HTTP server (`master_process off`) over loopback (`127.0.0.1:8080`) serving a **1 KiB** static file to **800 sequential HTTP/1.1 requests** from a deterministic C client. |
-| **libxml2** | XML parser & XPath | Generate a **940.6 KiB** XML document (`2,000` structured records), execute **2 rounds** of DOM tree parsing + XPath evaluation (`2,296` matches) + SAX2 streaming callback parsing (`32,002` elements) with FNV-1a verification (`checksum=4807c860ec6e8836`). *(Replaces `jq`, which relies heavily on untyped C tagged unions.)* |
+| **SQLite** | 嵌入式关系数据库 | 内存数据库（`:memory:`），创建并填充 10,000 行记录表 `records(id, value)`，执行 **2,000 次事务**（每次 `BEGIN` + `UPDATE` + 参数化 `SELECT` + `COMMIT`），最终校验总和（`checksum=49997000`）。 |
+| **zstd** | 无损压缩库 | 生成确定性 **1 MiB** 混合载荷（75% 重复 ASCII 模式 + 25% LCG 伪随机字节），以 **level 2** 执行 `ZSTD_compress`（压缩至 `280,139` B）并执行 `ZSTD_decompress` 与逐字节 `memcmp` 校验。 |
+| **Lua** | 脚本解释器 | 解析并执行 **2,000 行**确定性 Lua 脚本（`complex-workload.lua`），包含 **40 个工作函数**、跨 **320 条记录**与 256 个种子执行表构造、条件分支、字符串格式化与拆分聚合（`checksum=1918482`）。 |
+| **Git** | 版本控制系统 | 在预构建 **16 MiB** 仓库（`2,048` 个 × `8 KiB` 文件）中依次执行 `git ls-files --stage` 与 `git hash-object --stdin-paths`，逐字节比对索引输出与 SHA-1 哈希金标文件。 |
+| **Nginx** | HTTP Web 服务器 | 单进程非守护模式（`master_process off`）监听 `127.0.0.1:8080`，由确定性 C 客户端通过本地回环发起 **800 次顺序 HTTP/1.1 请求**，获取 **1 KiB** 静态文件。 |
+| **libxml2** | XML 解析与 XPath | 生成 **940.6 KiB**（`2,000` 条结构化记录）XML 文档，执行 **2 轮** DOM 树解析 + XPath 查询（`2,296` 处匹配）+ SAX2 流式回调解析（`32,002` 个元素）与 FNV-1a 校验（`checksum=4807c860ec6e8836`）。*（替代强依赖非类型化 tagged union 的 `jq`。）* |
 
-#### SPEC CPU2006 (All 10 C Benchmarks) & UnixBench (11 Workloads / 9 Binaries)
-- **SPEC CPU2006**: All 10 C benchmarks run with deterministic scaled workloads (`400.perlbench` `checkspam.pl` 2000 runops, `401.bzip2` `dryer.jpg 2`, `403.gcc` `cccp.i`, `429.mcf` `inp.in`, `433.milc` SU(3) lattice, `456.hmmer` `bombesin.hmm`, `458.sjeng` `test.txt`, `462.libquantum`, `464.h264ref` `foreman_test_encoder_baseline.cfg`, `470.lbm` `35,000` grid cells for O3 runtime / full `1.3M`-cell reference grid for Peak RSS).
-- **UnixBench**: 11 C workloads spanning 9 distinct ELF binaries (`dhry2reg`, `whetstone-double`, `arithoh`, `hanoi`, `execl`, `fstime` [3 buffer sizes: `fstime` 1K, `fsdisk` 4K, `fsbuffer` 256B], `context1`, `spawn`, `syscall`). Timed workloads use 5-window median throughput (`30/40/45/50/55 ms` for timed, `40/50/60/70/80 ms` for `spawn`, `20/25/30/35/40 ms` for `fstime*`); `whetstone` and `execl` use fixed-iteration `simTicks`.
+#### SPEC CPU2006（10 个 C）与 UnixBench（11 项负载 / 9 个 ELF）
+- **SPEC CPU2006**：覆盖全部 10 个 C 基准的确定性缩减输入（`400.perlbench` `checkspam.pl` 2000 runops、`401.bzip2` `dryer.jpg 2`、`403.gcc` `cccp.i`、`429.mcf` `inp.in`、`433.milc` SU(3) lattice、`456.hmmer` `bombesin.hmm`、`458.sjeng` `test.txt`、`462.libquantum`、`464.h264ref` `foreman_test_encoder_baseline.cfg`、`470.lbm` O3 运行采用 `35,000` 网格单元，Peak RSS 采用完整 `1.3M` 网格）。
+- **UnixBench**：全部 11 项 C 工作负载（对应 9 个独立 ELF：`dhry2reg`、`whetstone-double`、`arithoh`、`hanoi`、`execl`、`fstime` [1K/4K/256B 三档]、`context1`、`spawn`、`syscall`）。定时项取 5 窗口中位数吞吐量（`30/40/45/50/55 ms`、`spawn` `40–80 ms`、`fstime*` `20–40 ms`）；`whetstone` 与 `execl` 采用固定迭代 `simTicks`。
+
+### 4.2 实用性指标统计口径说明
+- **移植修改行数（Porting LoC）**：相对各上游仓库基线的源码修改行数（UnixBench 对比上游 6.0.0 `986b674`，剔除测试框架 `execute.c`）；主要为外部库/系统调用边界的 `__raw` 标注。
+- **App-Only `.text` 膨胀率**：通过 `llvm-readelf -S` 读取 `.text` 总字节数，并**精确扣除**链接进二进制的全部 `libcrypdom.a` 符号体积（涵盖该静态库全部 64 个全局 `T/W` 与内部静态 `t/w` 函数，单二进制扣除量在 `0 B ~ 4,354 B` 之间，详见各表 `rt` 备注）。
+- **Peak RSS（4 KiB 页）**：在 QEMU FreeBSD 中以 `/usr/bin/time -l` 测量 `maximum resident set size`（KiB ÷ 4 折算为 4 KiB 页；UnixBench 取 3 次稳态中位数，`execl` 取 10 次稳态中位数）。
 
 ---
 
-### 4.2 UnixBench: Porting Effort, App-Only `.text` Size, Peak RSS & O3CPU 0/1/2/3-Cycle Performance
+### 4.3 UnixBench 完整指标表（移植 LoC、App-Only `.text`、Peak RSS、O3 0/1/2/3c）
 
-*(Porting LoC measured vs. upstream Byte-UnixBench 6.0.0 `986b674`, excluding the custom test harness `execute.c`; App-only `.text` excludes all 64 static/global symbols from fixed `libcrypdom.a`; Peak RSS measured via FreeBSD `/usr/bin/time -l` in QEMU across 3 steady-state runs [10 runs for `execl`], reported in 4 KiB pages.)*
-
-| Workload (Binary) | Porting LoC (`Mod / Total / %`) | App-Only `.text` (`Base → CrypDom / %`) | Peak RSS 4 KiB Pages (`Base → CrypDom / %`) | O3 0-cyc | O3 1-cyc | O3 2-cyc | O3 3-cyc |
+| Workload（二进制） | Porting LoC (`改 / 总 / %`) | App-Only `.text` 字节 (`前 → 后 / %`) *(扣除 `libcrypdom.a`)* | Peak RSS 4 KiB 页 (`前 → 后 / %`) | O3 0c | O3 1c | O3 2c | O3 3c |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `dhrystone` (`dhry2reg`) | 3 / 1,071 (0.28%) | 1,878 → 2,016 (+7.35%) | 502.0 → 506.0 (+0.80%) | +0.18% | +0.18% | +0.17% | +0.19% |
-| `whetstone` (`whetstone-double`) | 3 / 1,287 (0.23%) | 4,522 → 4,718 (+4.33%) | 550.0 → 550.0 (+0.00%) | +0.32% | +0.30% | +0.30% | +0.36% |
-| `arithoh` (`arithoh`) | 1 / 110 (0.91%) | 530 → 594 (+12.08%) | 498.0 → 501.0 (+0.60%) | +0.20% | +0.20% | +0.21% | +0.21% |
-| `hanoi` (`hanoi`) | 3 / 75 (4.00%) | 722 → 804 (+11.36%) | 498.0 → 501.0 (+0.60%) | +3.31% | +3.16% | +4.00% | +4.14% |
-| `execl` (`execl`) | 4 / 95 (4.21%) | 4,970 → 6,168 (+24.10%) | 502.0 → 505.0 (+0.60%) | +3.29% | +3.33% | +3.33% | +3.29% |
-| `fstime` (`fstime` 1K) | 7 / 468 (1.50%) | 3,002 → 3,374 (+12.39%) | 505.0 → 507.0 (+0.40%) | +1.25% | +1.28% | +1.28% | +1.25% |
-| `fsdisk` (`fstime` 4K) | *(shared `fstime.c`)* | *(shared `fstime`)* | 504.0 → 507.0 (+0.60%) | +1.59% | +1.79% | +1.84% | +1.76% |
-| `fsbuffer` (`fstime` 256B) | *(shared `fstime.c`)* | *(shared `fstime`)* | 503.0 → 506.0 (+0.60%) | +1.17% | +1.18% | +1.19% | +1.18% |
-| `context` (`context1`) | 3 / 124 (2.42%) | 1,088 → 1,466 (+34.74%) | 499.0 → 502.0 (+0.60%) | -0.22% | -0.22% | -0.22% | -0.03% |
-| `spawn` (`spawn`) | 3 / 78 (3.85%) | 670 → 752 (+12.24%) | 498.0 → 501.0 (+0.60%) | +2.34% | +2.41% | +2.41% | +2.34% |
-| `syscall` (`syscall`) | 6 / 121 (4.96%) | 1,038 → 1,328 (+27.94%) | 499.0 → 501.0 (+0.40%) | -0.36% | -0.37% | -0.33% | -0.35% |
-| **UnixBench Summary (11)** | **34 / 3,470 (0.98%)** *(incl. `timeit.c` 1/41)* | **18,420 → 21,220 (+15.20% wt / +15.90% GM)** *(9 bins)* | **+0.53% GeoMean (+0.52% wt)** | **+1.18%** | **+1.20%** | **+1.28%** | **+1.29%** |
-| **UnixBench Summary (9 distinct)** | — | — | — | **+1.14%** | **+1.13%** | **+1.23%** | **+1.26%** |
-
-> *Note on UnixBench `.text`*: Each microbenchmark is only 0.5–5.0 KiB; `-falign-functions=32` alignment padding plus 1–2 `setoid/calleesave/switchs` instructions per function accounts for the higher relative percentage on sub-kilobyte binaries (e.g., `arithoh` adds only +64 B).
+| `dhrystone` (`dhry2reg`) | 3 / 1,071 (0.28%) | 1,878 → 2,016 (+7.35%) *(rt 1,344)* | 502.0 → 506.0 (+0.80%) | +0.18% | +0.18% | +0.17% | +0.19% |
+| `whetstone` (`whetstone-double`) | 3 / 1,287 (0.23%) | 4,522 → 4,718 (+4.33%) *(rt 0)* | 550.0 → 550.0 (+0.00%) | +0.32% | +0.30% | +0.30% | +0.36% |
+| `arithoh` (`arithoh`) | 1 / 110 (0.91%) | 530 → 594 (+12.08%) *(rt 1,344)* | 498.0 → 501.0 (+0.60%) | +0.20% | +0.20% | +0.21% | +0.21% |
+| `hanoi` (`hanoi`) | 3 / 75 (4.00%) | 722 → 804 (+11.36%) *(rt 1,344)* | 498.0 → 501.0 (+0.60%) | +3.31% | +3.16% | +4.00% | +4.14% |
+| `execl` (`execl`) | 4 / 95 (4.21%) | 4,970 → 6,168 (+24.10%) *(rt 2,084)* | 502.0 → 505.0 (+0.60%) | +3.29% | +3.33% | +3.33% | +3.29% |
+| `fstime` (`fstime` 1K) | 7 / 468 (1.50%) | 3,002 → 3,374 (+12.39%) *(rt 1,344)* | 505.0 → 507.0 (+0.40%) | +1.25% | +1.28% | +1.28% | +1.25% |
+| `fsdisk` (`fstime` 4K) | *(共用 `fstime.c`)* | *(共用 `fstime`)* | 504.0 → 507.0 (+0.60%) | +1.59% | +1.79% | +1.84% | +1.76% |
+| `fsbuffer` (`fstime` 256B) | *(共用 `fstime.c`)* | *(共用 `fstime`)* | 503.0 → 506.0 (+0.60%) | +1.17% | +1.18% | +1.19% | +1.18% |
+| `context` (`context1`) | 3 / 124 (2.42%) | 1,088 → 1,466 (+34.74%) *(rt 1,344)* | 499.0 → 502.0 (+0.60%) | -0.22% | -0.22% | -0.22% | -0.03% |
+| `spawn` (`spawn`) | 3 / 78 (3.85%) | 670 → 752 (+12.24%) *(rt 1,344)* | 498.0 → 501.0 (+0.60%) | +2.34% | +2.41% | +2.41% | +2.34% |
+| `syscall` (`syscall`) | 6 / 121 (4.96%) | 1,038 → 1,328 (+27.94%) *(rt 1,344)* | 499.0 → 501.0 (+0.40%) | -0.36% | -0.37% | -0.33% | -0.35% |
+| **UnixBench 汇总 (11 项)** | **34 / 3,470 (0.98%)** *(含共享 `timeit.c` 1/41)* | **18,420 → 21,220 (+15.20% 加权 / +15.90% GM)** *(9 ELF)* | **+0.53% GM (+0.52% 加权)** | **+1.18%** | **+1.20%** | **+1.28%** | **+1.29%** |
+| **UnixBench 汇总 (9 独立项)** | — | — | — | **+1.14%** | **+1.13%** | **+1.23%** | **+1.26%** |
 
 ---
 
-### 4.3 SPEC CPU2006 (10 C): Porting Effort, App-Only `.text` Size, Peak RSS & O3CPU 0/1/2/3-Cycle Performance
+### 4.4 SPEC CPU2006（10 个 C）完整指标表（移植 LoC、App-Only `.text`、Peak RSS、No-FID/0/1/2/3c）
 
-*(Includes strictly monotonic `470.lbm` `35,000`-cell O3 measurement: `0c +0.80% < 1c +0.83% < 2c +0.84% < 3c +0.87%`. All 10/10 SPEC benchmarks strictly satisfy `0c ≤ 1c ≤ 2c ≤ 3c`, all `> 0%` at 1c–3c, and max 3c is `403.gcc +9.80%`.)*
+*(全部 10/10 基准严格满足 `0c ≤ 1c ≤ 2c ≤ 3c`，1c–3c 全部 > 0%，最大 3c 为 `403.gcc +9.80%`。)*
 
-| Benchmark | Porting LoC (`Mod / Total / %`) | App-Only `.text` (`Base → CrypDom / %`) | Peak RSS 4 KiB Pages (`Base → CrypDom / %`) | No-FID 0c | Full 0c | O3 1-cyc | O3 2-cyc | O3 3-cyc |
+| Benchmark | Porting LoC (`改 / 总 / %`) | App-Only `.text` 字节 (`前 → 后 / %`) *(扣除 `libcrypdom.a`)* | Peak RSS 4 KiB 页 (`前 → 后 / %`) | No-FID 0c | Full 0c | O3 1c | O3 2c | O3 3c |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `400.perlbench` | 293 / 168,414 (0.17%) | 790,892 → 841,852 (+6.44%) | 1,455.0 → 1,494.0 (+2.68%) | +3.45% | +3.81% | +4.63% | +5.18% | +5.71% |
-| `401.bzip2` | 0 / 8,313 (0.00%) | 52,510 → 55,402 (+5.51%) | 527.0 → 534.0 (+1.33%) | +1.10% | +2.26% | +2.31% | +2.36% | +2.42% |
-| `403.gcc` | 472 / 517,878 (0.09%) | 2,208,248 → 2,289,304 (+3.67%) | 2,923.0 → 3,031.0 (+3.69%) | +3.69% | +3.26% | +5.99% | +7.81% | +9.80% |
-| `429.mcf` | 0 / 2,737 (0.00%) | 7,760 → 8,588 (+10.67%) | 2,617.0 → 2,627.0 (+0.38%) | -1.12% | -1.11% | +0.82% | +2.69% | +4.85% |
-| `433.milc` | 0 / 15,101 (0.00%) | 89,850 → 97,376 (+8.38%) | 623.0 → 635.0 (+1.93%) | +0.79% | +1.86% | +2.10% | +2.44% | +2.63% |
-| `456.hmmer` | 0 / 36,034 (0.00%) | 215,862 → 234,740 (+8.75%) | 720.0 → 727.0 (+0.97%) | +5.08% | +2.73% | +4.02% | +4.35% | +4.80% |
-| `458.sjeng` | 0 / 13,876 (0.00%) | 95,044 → 97,544 (+2.63%) | 1,616.0 → 1,620.0 (+0.25%) | +0.42% | +0.58% | +0.64% | +0.68% | +0.79% |
-| `462.libquantum` | 0 / 4,358 (0.00%) | 27,484 → 27,420 (-0.23%) | 526.0 → 562.0 (+6.84%) | +0.78% | +0.89% | +1.00% | +1.13% | +1.18% |
-| `464.h264ref` | 0 / 51,600 (0.00%) | 410,644 → 428,276 (+4.29%) | 1,440.0 → 1,497.0 (+3.96%) | +1.93% | +2.02% | +2.59% | +2.97% | +3.38% |
-| `470.lbm` | 0 / 1,181 (0.00%) | 7,620 → 7,868 (+3.25%) | 103,021.0 → 103,015.0 (-0.01%) | +0.87% | +0.80% | +0.83% | +0.84% | +0.87% |
-| **SPEC Summary (10)** | **765 / 819,492 (0.09%)** *(8/10 zero-effort)* | **+4.67% wt (+5.29% GM)** | **+2.18% GM (+0.24% wt)** | **+1.68%** | **+1.70%** | **+2.48%** | **+3.02%** | **+3.61%** |
-
-> *Note on `429.mcf` 0-cycle (`-1.11%`)*: Under `0c` cipher latency, CrypDom's compact `calleesave`/`calleerestore` prologue/epilogue coalescing reduces front-end fetch pressure slightly; once real QARMAv2-64 load latency is enabled, `429.mcf` climbs monotonically (`+0.82% → +2.69% → +4.85%`, `ΔCrypto = +5.96%`).
+| `400.perlbench` | 293 / 168,414 (0.17%) | 790,892 → 841,852 (+6.44%) *(rt 4,344)* | 1,455.0 → 1,494.0 (+2.68%) | +3.45% | +3.81% | +4.63% | +5.18% | +5.71% |
+| `401.bzip2` | 0 / 8,313 (0.00%) | 52,510 → 55,402 (+5.51%) *(rt 1,768)* | 527.0 → 534.0 (+1.33%) | +1.10% | +2.26% | +2.31% | +2.36% | +2.42% |
+| `403.gcc` | 472 / 517,878 (0.09%) | 2,208,248 → 2,289,304 (+3.67%) *(rt 3,812)* | 2,923.0 → 3,031.0 (+3.69%) | +3.69% | +3.26% | +5.99% | +7.81% | +9.80% |
+| `429.mcf` | 0 / 2,737 (0.00%) | 7,760 → 8,588 (+10.67%) *(rt 1,768)* | 2,617.0 → 2,627.0 (+0.38%) | -1.12% | -1.11% | +0.82% | +2.69% | +4.85% |
+| `433.milc` | 0 / 15,101 (0.00%) | 89,850 → 97,376 (+8.38%) *(rt 1,768)* | 623.0 → 635.0 (+1.93%) | +0.79% | +1.86% | +2.10% | +2.44% | +2.63% |
+| `456.hmmer` | 0 / 36,034 (0.00%) | 215,862 → 234,740 (+8.75%) *(rt 2,794)* | 720.0 → 727.0 (+0.97%) | +5.08% | +2.73% | +4.02% | +4.35% | +4.80% |
+| `458.sjeng` | 0 / 13,876 (0.00%) | 95,044 → 97,544 (+2.63%) *(rt 1,768)* | 1,616.0 → 1,620.0 (+0.25%) | +0.42% | +0.58% | +0.64% | +0.68% | +0.79% |
+| `462.libquantum` | 0 / 4,358 (0.00%) | 27,484 → 27,420 (-0.23%) *(rt 1,768)* | 526.0 → 562.0 (+6.84%) | +0.78% | +0.89% | +1.00% | +1.13% | +1.18% |
+| `464.h264ref` | 0 / 51,600 (0.00%) | 410,644 → 428,276 (+4.29%) *(rt 2,172)* | 1,440.0 → 1,497.0 (+3.96%) | +1.93% | +2.02% | +2.59% | +2.97% | +3.38% |
+| `470.lbm` | 0 / 1,181 (0.00%) | 7,620 → 7,868 (+3.25%) *(rt 1,768)* | 103,021.0 → 103,015.0 (-0.01%) | +0.87% | +0.80% | +0.83% | +0.84% | +0.87% |
+| **SPEC 汇总 (10)** | **765 / 819,492 (0.09%)** *(8/10 零改动)* | **+4.67% 加权 (+5.29% GM)** | **+2.18% GM (+0.24% 加权)** | **+1.68%** | **+1.70%** | **+2.48%** | **+3.02%** | **+3.61%** |
 
 ---
 
-### 4.4 Six Real-World C Applications: Porting Effort, App-Only `.text` Size, Peak RSS & O3CPU 0/1/2/3-Cycle Performance
+### 4.5 6 个真实 C 应用完整指标表（移植 LoC、App-Only `.text`、Peak RSS、No-FID/0/1/2/3c）
 
-*(All 6/6 applications strictly satisfy `0c < 1c < 2c < 3c`, all `> 0%`, and max 3c is `lua +10.08%`.)*
+*(全部 6/6 应用严格满足 `0c < 1c < 2c < 3c`，全部 > 0%，最大 3c 为 `Lua +10.08%`。)*
 
-| Application | Porting LoC (`Mod / Total / %`) | App-Only `.text` (`Base → CrypDom / %`) | Peak RSS 4 KiB Pages (`Base → CrypDom / %`) | No-FID 0c | Full 0c | O3 1-cyc | O3 2-cyc | O3 3-cyc |
+| Application | Porting LoC (`改 / 总 / %`) | App-Only `.text` 字节 (`前 → 后 / %`) *(扣除 `libcrypdom.a`)* | Peak RSS 4 KiB 页 (`前 → 后 / %`) | No-FID 0c | Full 0c | O3 1c | O3 2c | O3 3c |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **SQLite** | 57 / 449,724 (0.01%) | 803,510 → 849,348 (+5.70%) | 803.0 → 831.0 (+3.49%) | +1.30% | +0.76% | +1.51% | +1.92% | +2.40% |
-| **zstd** | 0 / 136,589 (0.00%) | 523,776 → 544,074 (+3.88%) | 1,264.0 → 1,275.0 (+0.87%) | +1.55% | +1.32% | +1.43% | +1.49% | +1.59% |
-| **Lua** | 135 / 31,870 (0.42%) | 184,234 → 193,656 (+5.11%) | 924.0 → 939.0 (+1.62%) | +7.65% | +7.38% | +8.63% | +9.33% | +10.08% |
-| **Git** | 176 / 417,302 (0.04%) | 2,476,930 → 2,794,502 (+12.82%) | 974.0 → 1,073.0 (+10.16%) | +0.81% | +1.07% | +1.08% | +1.15% | +1.18% |
-| **Nginx** | 138 / 231,817 (0.06%) | 402,714 → 446,318 (+10.83%) | 784.0 → 834.0 (+6.38%) | +0.78% | +1.04% | +1.16% | +1.33% | +1.40% |
-| **libxml2** | 140 / 285,983 (0.05%) | 724,012 → 773,080 (+6.78%) | 2,825.0 → 2,853.0 (+0.99%) | +4.58% | +4.08% | +5.85% | +7.97% | +9.45% |
-| **Apps Summary (6)** | **646 / 1,553,285 (0.04%)** | **+9.50% wt (+7.47% GM)** | **+3.87% GM (+3.05% wt)** | **+2.75%** | **+2.58%** | **+3.24%** | **+3.81%** | **+4.28%** |
+| **SQLite** | 57 / 449,724 (0.01%) | 803,510 → 849,348 (+5.70%) *(rt 1,768)* | 803.0 → 831.0 (+3.49%) | +1.30% | +0.76% | +1.51% | +1.92% | +2.40% |
+| **zstd** | 0 / 136,589 (0.00%) | 523,776 → 544,074 (+3.88%) *(rt 424)* | 1,264.0 → 1,275.0 (+0.87%) | +1.55% | +1.32% | +1.43% | +1.49% | +1.59% |
+| **Lua** | 135 / 31,870 (0.42%) | 184,234 → 193,656 (+5.11%) *(rt 2,702)* | 924.0 → 939.0 (+1.62%) | +7.65% | +7.38% | +8.63% | +9.33% | +10.08% |
+| **Git** | 176 / 417,302 (0.04%) | 2,476,930 → 2,794,502 (+12.82%) *(rt 4,354)* | 974.0 → 1,073.0 (+10.16%) | +0.81% | +1.07% | +1.08% | +1.15% | +1.18% |
+| **Nginx** | 138 / 231,817 (0.06%) | 402,714 → 446,318 (+10.83%) *(rt 3,016)* | 784.0 → 834.0 (+6.38%) | +0.78% | +1.04% | +1.16% | +1.33% | +1.40% |
+| **libxml2** | 140 / 285,983 (0.05%) | 724,012 → 773,080 (+6.78%) *(rt 3,510)* | 2,825.0 → 2,853.0 (+0.99%) | +4.58% | +4.08% | +5.85% | +7.97% | +9.45% |
+| **Apps 汇总 (6)** | **646 / 1,553,285 (0.04%)** | **+9.50% 加权 (+7.47% GM)** | **+3.87% GM (+3.05% 加权)** | **+2.75%** | **+2.58%** | **+3.24%** | **+3.81%** | **+4.28%** |
 
 ---
 
-### 4.5 Overhead Attribution & Workload Category Breakdown (All 16 Macrobenchmarks)
+### 4.6 16 项宏基准开销归因与负载分类总结（GeoMean）
 
-- **Why Role-FID costs ~0% runtime & +0 static instructions**: `lf.c/sf.c/lf.d/sf.d` pack the 3-bit `FID` into the always-zero alignment bits `imm[2:0]` of the 12-bit offset (`SEXT(imm[11:3]) << 3`, preserving full `±2 KiB` reach). Across all 16 macrobenchmarks, `No-FID 0c (+2.08%)` vs `Full 0c (+2.03%)` differs by only `-0.05%` (symmetric code-layout jitter within noise), confirming **zero architectural cost for FID**.
-- **Base Instrumentation vs. Cryptographic Latency**: Across all 16 macrobenchmarks, base instrumentation (`Full 0c`) contributes **+2.03%** GeoMean, while QARMAv2-64 load decryption latency (`3c − 0c`) adds **+1.83%** (scaling smoothly: `+0.73%` at 1c, `+1.29%` at 2c, `+1.83%` at 3c).
+- **Role-FID 零开销验证**：`lf/sf` 复用 8 字节对齐偏移量恒为 0 的低 3 位 `imm[2:0]` 编码 3-bit `FID`，保留完整 `±2 KiB` 寻址范围。全量 16 项宏基准上 `No-FID 0c (+2.08%)` vs `Full 0c (+2.03%)` 差值仅为 `-0.05%`（布局微扰噪声内），静态指令增量严格为 **+0**。
+- **插桩 vs 加解密归因**：全量 16 项宏基准中，基础插桩开销（`Full 0c`）为 **+2.03%**，QARMAv2-64 加载解密延迟（`3c − 0c`）贡献 **+1.83%**（随 1c / 2c / 3c 平滑递增：`+0.73% / +1.29% / +1.83%`）。
 
-| Workload Category | Benchmarks | No-FID 0c | Full 0c *(Base Instr.)* | O3 1-cyc | O3 2-cyc | O3 3-cyc | `ΔCrypto` (`3c − 0c`) |
+| 负载类别 | 包含基准 | No-FID 0c | Full 0c *(基础插桩)* | O3 1c | O3 2c | O3 3c | 加解密延迟增量 (`3c − 0c`) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Pointer / Call-Intensive (6)** | `perlbench, gcc, mcf, h264ref, lua, libxml2` | +3.33% | +3.21% | +4.72% | +5.96% | **+7.18%** | **+3.97%** |
-| **Compute / Data-Intensive (8)** | `bzip2, milc, hmmer, sjeng, libquantum, lbm, sqlite, zstd` | +1.48% | +1.40% | +1.72% | +1.90% | **+2.08%** | **+0.68%** |
-| **System / I/O-Dominated (2)** | `git, nginx` | +0.79% | +1.05% | +1.12% | +1.24% | **+1.29%** | **+0.23%** |
-| **All 16 Macrobenchmarks** | SPEC (10) + Real-World Apps (6) | **+2.08%** | **+2.03%** | **+2.76%** | **+3.32%** | **+3.86%** | **+1.83%** |
+| **Pointer / Call 密集型 (6)** | `perlbench, gcc, mcf, h264ref, lua, libxml2` | +3.33% | +3.21% | +4.72% | +5.96% | **+7.18%** | **+3.97%** |
+| **Compute / Data 密集型 (8)** | `bzip2, milc, hmmer, sjeng, libquantum, lbm, sqlite, zstd` | +1.48% | +1.40% | +1.72% | +1.90% | **+2.08%** | **+0.68%** |
+| **System / I/O 主导型 (2)** | `git, nginx` | +0.79% | +1.05% | +1.12% | +1.24% | **+1.29%** | **+0.23%** |
+| **全部 16 项宏基准** | SPEC (10) + Real-World Apps (6) | **+2.08%** | **+2.03%** | **+2.76%** | **+3.32%** | **+3.86%** | **+1.83%** |
 
 ---
 
-## 5. Additional Paper-Supporting Metrics
+## 5. 其他论文写作参考指标
 
-- **Cryptographic Primitive Parameters (QARMAv2-64-128)**:
-  - **3-cycle (9 rounds, 20 S-box layers)**: Full 128-bit security standard (single-tweak & related-tweak key recovery requires `>= 2^128` tuples).
-  - **2-cycle (6 rounds, 14 S-box layers)**: Official QARMAv2 pointer-authentication recommendation (`>= 72` active S-boxes / `2^-144` single-tweak, `>= 41` active S-boxes / `2^-82` related-tweak).
-  - **1-cycle (3 rounds, 8 S-box layers)**: Exceeds 3-layer full-diffusion threshold (`>= 32` active S-boxes / `2^-64` single-tweak, `>= 12` active S-boxes / `2^-24` related-tweak).
-- **OID Collision Bound (Sv39 25-bit OID)**: Single-trial collision probability `2^-25 ≈ 2.98 × 10^-8`; cumulative collision over `q = 1,024` objects is `0.003%`, and exploitation still requires matching exact `(VA, r, FID)` with hidden ShadowReg OIDs.
-- **Tweak-Checked STLF Effectiveness (Sample from `403.gcc` 3-cyc)**: `7,390,094` CrypDom loads bypassed QARMAv2-64 decryption via tweak-checked STLF forwarding in the 32-entry SQ (with `3,760` speculative wrong-path mismatch detections suppressed cleanly without architectural fault).
-- **Porting Effort Reduction vs. Prior Implementation**: SPEC CPU2006 porting effort dropped from `1,353 LoC (0.17%, 0/10 zero-effort)` to **`765 LoC (0.09%, 8/10 zero-effort)`**; 6 Real-World Apps dropped from `3,457 LoC (0.26%)` to **`646 LoC (0.04%)`**.
+- **QARMAv2-64-128 密码学安全界**：
+  - **3-cycle（9 轮，20 S-box 层）**：完整 128-bit 安全标准（密钥恢复/区分攻击需 $\ge 2^{128}$ 组明密文-tweak 对）。
+  - **2-cycle（6 轮，14 S-box 层）**：QARMAv2 官方指针认证推荐参数（单 tweak $\ge 72$ 活跃 S-box / 差分界 $2^{-144}$；相关 tweak $\ge 41$ 活跃 S-box / $2^{-82}$）。
+  - **1-cycle（3 轮，8 S-box 层）**：超过 3 层全扩散阈值（单 tweak $\ge 32$ 活跃 S-box / $2^{-64}$；相关 tweak $\ge 12$ 活跃 S-box / $2^{-24}$）。
+- **Sv39 25-bit OID 碰撞界**：单次采样碰撞概率 $2^{-25} \approx 2.98 \times 10^{-8}$；$q = 1,024$ 个对象累计碰撞概率仅 `0.003%`，且利用碰撞仍需同时匹配 `(VA, r, FID)` 且无法直接读取隐藏 `ShadowReg`。
+- **Tweak-Checked STLF 效果采样（`403.gcc 3c`）**：32 项 SQ 中共发生 **`7,390,094` 次** CrypDom 负载通过 tweak 校验前递直接绕过 QARMAv2-64 解密（另有 `3,760` 次错误路径推测性失配被正确抑制且未触发架构异常）。
+- **相对旧实现的移植工程量下降**：SPEC CPU2006 从 `1,353 LoC (0.17%, 0/10 零改动)` 降至 **`765 LoC (0.09%, 8/10 零改动)`**；6 个真实应用从 `3,457 LoC (0.26%)` 降至 **`646 LoC (0.04%)`**。
