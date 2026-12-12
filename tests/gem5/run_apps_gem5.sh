@@ -10,7 +10,7 @@ CKPT_DIR="$ROOT/build/gem5_ckpt/freebsd_postboot_2g"
 OUTDIR="$ROOT/build/tests/gem5/apps"
 
 CALIBRATE=0
-CPUS="minor o3"
+CPUS="o3"
 FILTER_APP=""
 TIMEOUT_SEC=3600
 

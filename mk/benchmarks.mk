@@ -71,7 +71,8 @@ unixbench: $(unixbench_srcdir)
 	$(MAKE) -C $(unixbench_srcdir) \
 		OSNAME=freebsd \
 		$(LLVM_CROSS_TOOLCHAIN) \
-		CFLAGS="$(filter-out -falign-loops=%,$(LLVM_CROSS_CFLAGS_NOWARN)) $(CRYPDOM_OPT)" \
+		UB_GCC_OPTIONS="-O2" \
+		CFLAGS="$(LLVM_CROSS_CFLAGS_NOWARN) $(CRYPDOM_OPT)" \
 		LDFLAGS="$(LLVM_CROSS_LDFLAGS)" \
 		RAWCFLAGS="$(LLVM_CROSS_RAWCFLAGS)" \
 		RAWLDFLAGS="$(LLVM_CROSS_RAWLDFLAGS)"

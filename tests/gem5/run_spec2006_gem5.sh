@@ -10,7 +10,7 @@ CKPT_DIR="$ROOT/build/gem5_ckpt/freebsd_postboot_2g"
 OUTDIR="$ROOT/build/tests/gem5/spec2006"
 
 CALIBRATE=0
-CPUS="minor o3"
+CPUS="o3"
 FILTER_BENCH=""
 TIMEOUT_SEC=2400
 
@@ -78,7 +78,7 @@ cd $W"
       cmd="$B/${mode}_bzip2 $inp $kb >/dev/null"
       ;;
     403.gcc)
-      local inp="${SPEC_GCC_INPUT:-$B/data/tiny/input/matrix_mul.in}"
+      local inp="${SPEC_GCC_INPUT:-$B/data/tiny/input/matrix_mul_4x.in}"
       setup="mkdir -p $W && cd $W"
       cmd="$B/${mode}_gcc $inp -o $W/out.s >/dev/null"
       ;;
