@@ -19,7 +19,7 @@ fi
 rm -rf "$OUTDIR"
 mkdir -p "$OUTDIR/scripts" "$OUTDIR/src" "$BENCH_G5/raw" "$BENCH_G5/crypdom"
 
-BASE_COMMON="-target riscv64-unknown-freebsd16 --sysroot=$SYSROOT -B$ROOT/toolchain/bin -mno-relax -menable-experimental-extensions -mabi=lp64d -falign-functions=32 -falign-loops=32 ${CRYPDOM_SCHED_FLAGS:-} -fuse-ld=lld --ld-path=$ROOT/toolchain/bin/ld.lld -Wno-error -O1"
+BASE_COMMON="-target riscv64-unknown-freebsd16 --sysroot=$SYSROOT -B$ROOT/toolchain/bin -mno-relax -menable-experimental-extensions -mabi=lp64d -falign-functions=32 ${CRYPDOM_SCHED_FLAGS:-} -fuse-ld=lld --ld-path=$ROOT/toolchain/bin/ld.lld -Wno-error -O1"
 RAW_FLAGS="$BASE_COMMON -march=rv64imafdc_zifencei_zicsr"
 CD_FLAGS="$BASE_COMMON -march=rv64imafdc_zifencei_zicsr_xcrypdom0p1 -mcrypdom -mcrypdom-spill=ptr-only -mcrypdom-protect-data=rand-only -mcrypdom-fid-mode=role"
 
