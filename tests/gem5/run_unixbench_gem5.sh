@@ -153,6 +153,7 @@ CONFIGS=(
   "r9_3cyc|crypdom|--crypdom --crypdom-rounds 9 --crypdom-dec-latency 3"
   "r6_2cyc|crypdom|--crypdom --crypdom-rounds 6 --crypdom-dec-latency 2"
   "r3_1cyc|crypdom|--crypdom --crypdom-rounds 3 --crypdom-dec-latency 1"
+  "r0_0cyc|crypdom|--crypdom --crypdom-rounds 9 --crypdom-dec-latency 0"
 )
 
 JOBS=0
@@ -263,11 +264,11 @@ workloads = [
     ("syscall",   "timed", w_timed),
 ]
 dist9 = ["dhrystone","whetstone","arithoh","hanoi","execl","fstime","context","spawn","syscall"]
-cfgs = ["r9_3cyc", "r6_2cyc", "r3_1cyc"]
+cfgs = ["r9_3cyc", "r6_2cyc", "r3_1cyc", "r0_0cyc"]
 
 for cpu in cpus:
     print(f"\n==================== gem5 {cpu.upper()}CPU UnixBench ({len(w_timed)}-window median) ====================")
-    print(f"{'Workload':<12} {'Kind':<7} {'3-cyc(r9)':>10} {'2-cyc(r6)':>10} {'1-cyc(r3)':>10}")
+    print(f"{'Workload':<12} {'Kind':<7} {'3-cyc(r9)':>10} {'2-cyc(r6)':>10} {'1-cyc(r3)':>10} {'0-cyc(r0)':>10}")
     res = {}
     for wname, wkind, ws in workloads:
         if wkind == "fixed":
@@ -276,7 +277,7 @@ for cpu in cpus:
             if b and all(xs):
                 ov = [(x - b) / b * 100.0 for x in xs]
                 res[wname] = ov
-                print(f"{wname:<12} {'fixed':<7} {ov[0]:+9.2f}% {ov[1]:+9.2f}% {ov[2]:+9.2f}%")
+                print(f"{wname:<12} {'fixed':<7} {ov[0]:+9.2f}% {ov[1]:+9.2f}% {ov[2]:+9.2f}% {ov[3]:+9.2f}%")
             else:
                 print(f"{wname:<12} {'fixed':<7}   [FAILED]")
         else:
@@ -292,12 +293,12 @@ for cpu in cpus:
             if all(ovs[c] for c in cfgs):
                 ov = [statistics.median(ovs[c]) for c in cfgs]
                 res[wname] = ov
-                print(f"{wname:<12} {f'med/{len(ws)}':<7} {ov[0]:+9.2f}% {ov[1]:+9.2f}% {ov[2]:+9.2f}%")
+                print(f"{wname:<12} {f'med/{len(ws)}':<7} {ov[0]:+9.2f}% {ov[1]:+9.2f}% {ov[2]:+9.2f}% {ov[3]:+9.2f}%")
             else:
                 print(f"{wname:<12} {wkind:<7}   [FAILED]")
     print("-" * 54)
     for lbl, ks in [("GEOMEAN(11)", [w[0] for w in workloads]), ("GEOMEAN(9)", dist9)]:
         if all(k in res for k in ks):
-            gm = [(math.prod(1.0 + res[k][i] / 100.0 for k in ks) ** (1.0 / len(ks)) - 1.0) * 100.0 for i in range(3)]
-            print(f"{lbl:<12} {'':<7} {gm[0]:+9.2f}% {gm[1]:+9.2f}% {gm[2]:+9.2f}%")
+            gm = [(math.prod(1.0 + res[k][i] / 100.0 for k in ks) ** (1.0 / len(ks)) - 1.0) * 100.0 for i in range(4)]
+            print(f"{lbl:<12} {'':<7} {gm[0]:+9.2f}% {gm[1]:+9.2f}% {gm[2]:+9.2f}% {gm[3]:+9.2f}%")
 PYEOF

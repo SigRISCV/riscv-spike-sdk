@@ -180,9 +180,10 @@ CONFIGS=(
   "r9_3cyc|crypdom|--crypdom --crypdom-rounds 9 --crypdom-dec-latency 3"
   "r6_2cyc|crypdom|--crypdom --crypdom-rounds 6 --crypdom-dec-latency 2"
   "r3_1cyc|crypdom|--crypdom --crypdom-rounds 3 --crypdom-dec-latency 1"
+  "r0_0cyc|crypdom|--crypdom --crypdom-rounds 9 --crypdom-dec-latency 0"
 )
 
-echo "=== [2/3] Launching gem5 runs (${#APPS[@]} apps x CPUs=[$CPUS] x 4 configs) ==="
+echo "=== [2/3] Launching gem5 runs (${#APPS[@]} apps x CPUs=[$CPUS] x 5 configs) ==="
 pids=()
 for a in "${APPS[@]}"; do
   for mode in raw crypdom; do
@@ -223,7 +224,7 @@ import sys, pathlib, re, math
 outdir = pathlib.Path(sys.argv[1])
 cpus = sys.argv[2].split()
 apps = sys.argv[3:]
-configs = ["base", "r9_3cyc", "r6_2cyc", "r3_1cyc"]
+configs = ["base", "r9_3cyc", "r6_2cyc", "r3_1cyc", "r0_0cyc"]
 
 def parse_run(cpu, a, clabel):
     rdir = outdir / f"m5_{cpu}_{a}_{clabel}"
@@ -243,7 +244,7 @@ def parse_run(cpu, a, clabel):
 
 for cpu in cpus:
     print(f"\n==================== gem5 {cpu.upper()}CPU 6 Real-World Apps (1 GHz, 16K/64K/256K, 2GiB DDR3-1600) ====================")
-    print(f"{'App':<12} {'BaseCyc(M)':>11} {'BaseInst(M)':>12} {'BaseIPC':>8} {'3-cyc(r9)':>10} {'2-cyc(r6)':>10} {'1-cyc(r3)':>10} {'dInst%(r9)':>11}")
+    print(f"{'App':<12} {'BaseCyc(M)':>11} {'BaseInst(M)':>12} {'BaseIPC':>8} {'3-cyc(r9)':>10} {'2-cyc(r6)':>10} {'1-cyc(r3)':>10} {'0-cyc(r0)':>10} {'dInst%(r9)':>11}")
     ratios = {c: [] for c in configs[1:]}
     inst_ratios = []
     for a in apps:
@@ -267,7 +268,7 @@ for cpu in cpus:
             di_s = f"{di:+10.2f}%"
         else:
             di_s = f"{'N/A':>11}"
-        print(f"{a:<12} {base['cyc']/1e6:>11.2f} {base['insts']/1e6:>12.2f} {base['ipc']:>8.3f} {cells[0]} {cells[1]} {cells[2]} {di_s}")
+        print(f"{a:<12} {base['cyc']/1e6:>11.2f} {base['insts']/1e6:>12.2f} {base['ipc']:>8.3f} {cells[0]} {cells[1]} {cells[2]} {cells[3]} {di_s}")
     gm_cells = []
     for c in configs[1:]:
         if ratios[c]:
@@ -279,5 +280,5 @@ for cpu in cpus:
     print("-" * 92)
     n_gm = len(ratios["r9_3cyc"])
     gm_lbl = f"GEOMEAN({n_gm})"
-    print(f"{gm_lbl:<12} {'':>11} {'':>12} {'':>8} {gm_cells[0]} {gm_cells[1]} {gm_cells[2]} {gm_i}")
+    print(f"{gm_lbl:<12} {'':>11} {'':>12} {'':>8} {gm_cells[0]} {gm_cells[1]} {gm_cells[2]} {gm_cells[3]} {gm_i}")
 PYEOF
