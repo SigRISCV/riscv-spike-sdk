@@ -20,7 +20,7 @@ int main(int argc, char **argv)
         input[index] = index % 64 < 48 ? (unsigned char)(index % 26 + 'a') : (unsigned char)(state >> 24);
     }
     for (int repetition = 0; repetition < repetitions; ++repetition) {
-        compressed_size = ZSTD_compress(compressed, capacity, input, size, 3);
+        compressed_size = ZSTD_compress(compressed, capacity, input, size, 2);
         if (ZSTD_isError(compressed_size)) return 1;
         size_t restored = ZSTD_decompress(output, size, compressed, compressed_size);
         if (ZSTD_isError(restored) || restored != size || memcmp(input, output, size)) return 1;

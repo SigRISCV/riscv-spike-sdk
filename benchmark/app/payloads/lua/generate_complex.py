@@ -100,6 +100,21 @@ def generate_source():
         for function_id in range(1, FUNCTION_COUNT + 1)
     )
     footer.extend([
+        "local function normalize_log_batch(reps)",
+        '    local line = "2026-12-12 INFO req_id=1048576 user=alice_01 path=/api/v2/items/42 status=200 latency=13ms\\n"',
+        '    local doc = string.rep(line, 2048) .. "END_MARKER_OK"',
+        "    local total = 0",
+        "    for r = 1, reps do",
+        "        local u = string.upper(doc)",
+        "        local l = string.lower(u)",
+        "        local rev = string.reverse(l)",
+        '        local s = string.find(u, "END_MARKER_OK", 1, true)',
+        "        total = total + #rev + (s or 0)",
+        "    end",
+        "    return total",
+        "end",
+        "local batch_total = normalize_log_batch(6)",
+        "assert(batch_total > 0)",
         f'assert(checksum == {expected}, "complex workload checksum mismatch")',
         'print(string.format("APP_OK lua workload=complex lines=2000 functions=40 '
         'calls=40 records=320 seeds=256 checksum=%d", checksum))',

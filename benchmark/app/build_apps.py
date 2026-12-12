@@ -92,6 +92,8 @@ def build_app(app, mode, jobs):
         for p in payload.iterdir():
             if p.is_file() and p.suffix != ".c":
                 shutil.copy2(p, install / p.name)
+        if app == "lua":
+            run(["python3", payload / "generate_complex.py", "--output", install / "complex-workload.lua"], dest)
     else:
         work = dest / "source"
         work.mkdir(parents=True, exist_ok=True)
