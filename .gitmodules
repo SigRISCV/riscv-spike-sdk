@@ -56,3 +56,31 @@
 	path = benchmark/crypdom-tests
 	url = git@github.com:SigRISCV/sigriscv-test.git
 	branch = crypdom
+[submodule "benchmark/app/sqlite"]
+	path = benchmark/app/sqlite
+	url = git@github.com:SigRISCV/sqlite.git
+	branch = crypdom
+[submodule "benchmark/app/zstd"]
+	path = benchmark/app/zstd
+	url = git@github.com:SigRISCV/zstd.git
+	branch = crypdom
+[submodule "benchmark/app/lua"]
+	path = benchmark/app/lua
+	url = git@github.com:SigRISCV/lua.git
+	branch = crypdom
+[submodule "benchmark/app/git"]
+	path = benchmark/app/git
+	url = git@github.com:SigRISCV/git.git
+	branch = crypdom
+[submodule "benchmark/app/nginx"]
+	path = benchmark/app/nginx
+	url = git@github.com:SigRISCV/nginx.git
+	branch = crypdom
+[submodule "benchmark/app/libxml2"]
+	path = benchmark/app/libxml2
+	url = git@github.com:SigRISCV/libxml2.git
+	branch = crypdom
+[submodule "benchmark/app/jq"]
+	path = benchmark/app/jq
+	url = git@github.com:SigRISCV/jq.git
+	branch = crypdom
