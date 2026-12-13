@@ -12,7 +12,7 @@ OUTDIR="${UB_OUTDIR:-$ROOT/build/tests/gem5/unixbench_o3}"
 BENCH_G5="$ROOT/rootfs/bench/unixbench/gem5_1ghz"
 
 CPUS="${UB_CPUS:-o3}"
-WINDOWS="${UB_WINDOWS:-5}"
+WINDOWS="${UB_WINDOWS:-7}"
 MAXJOBS="${UB_MAXJOBS:-48}"
 SKIP_BUILD="${UB_SKIP_BUILD:-0}"
 
@@ -142,10 +142,15 @@ if [ "$WINDOWS" = "1" ]; then
   W_TIMED="45"
   W_SPAWN="60"
   W_FS="30"
-else
+elif [ "$WINDOWS" = "5" ]; then
   W_TIMED="30 40 45 50 55"
   W_SPAWN="40 50 60 70 80"
   W_FS="20 25 30 35 40"
+else
+  # Default 7-window median (all 11 workloads 100% complete without timeout)
+  W_TIMED="35 40 45 50 55 60 65"
+  W_SPAWN="40 50 60 70 80 90 100"
+  W_FS="20 25 30 35 40 45 50"
 fi
 
 CONFIGS=(

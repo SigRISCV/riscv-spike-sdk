@@ -78,9 +78,10 @@ cd $W"
       cmd="$B/${mode}_bzip2 $inp $kb >/dev/null"
       ;;
     403.gcc)
-      local inp="${SPEC_GCC_INPUT:-$B/data/tiny/input/matrix_mul_4x.in}"
+      local inp="${SPEC_GCC_INPUT:-$B/data/tiny/input/matrix_mul.in}"
+      local opt="${SPEC_GCC_OPT:--O2}"
       setup="mkdir -p $W && cd $W"
-      cmd="$B/${mode}_gcc $inp -o $W/out.s >/dev/null"
+      cmd="$B/${mode}_gcc $opt $inp -o $W/out.s >/dev/null"
       ;;
     429.mcf)
       local inp="${SPEC_MCF_INPUT:-$B/data/gem5/input/inp_800.in}"
