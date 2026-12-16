@@ -1,3 +1,4 @@
+CRYPDOM_FID_BITS ?= 3
 # Toolchain build rules: LLVM/Clang/LLD, OpenSBI, GDB (native & cross)
 
 llvm_srcdir := $(srcdir)/llvm-project
@@ -116,7 +117,8 @@ LLVM_CROSS_CFLAGS := $(LLVM_CROSS_BASE_CFLAGS) -march=$(CRYPDOM_ISA) -mabi=$(CRY
 	-mcrypdom \
 	-mcrypdom-spill=$(CRYPDOM_SPILL) \
 	-mcrypdom-protect-data=$(CRYPDOM_PROTECT_DATA) \
-	-mcrypdom-fid-mode=$(CRYPDOM_FID_MODE)
+	-mcrypdom-fid-mode=$(CRYPDOM_FID_MODE) \
+	-mllvm -crypdom-fid-bits=$(CRYPDOM_FID_BITS)
 else
 $(error "Unknown MODE $(MODE), expected raw or crypdom")
 endif
@@ -154,7 +156,7 @@ libcrypdom: $(wildcard $(libcrypdom_srcdir)/*.c) $(toolchain_dest)/bin/clang
 	mkdir -p $(libcrypdom_wrkdir) $(libcrypdom_wrkdir)/fidoff $(freebsd_rootfs)/usr/lib
 	for f in crypdom_rt environ_rt exec_wrap qsort bsearch getopt pthread_wrap vprintf_wrap strto_wrap setjmp_wrap; do \
 		$(toolchain_dest)/bin/clang --target=riscv64-unknown-freebsd16.0 \
-			--sysroot=$(freebsd_rootfs) -mcrypdom -O2 -Wall -Wextra \
+			--sysroot=$(freebsd_rootfs) -mcrypdom -mllvm -crypdom-fid-bits=$(CRYPDOM_FID_BITS) -O2 -Wall -Wextra \
 			-c $(libcrypdom_srcdir)/$$f.c -o $(libcrypdom_wrkdir)/$$f.o; \
 		$(toolchain_dest)/bin/clang --target=riscv64-unknown-freebsd16.0 \
 			--sysroot=$(freebsd_rootfs) -mcrypdom -mcrypdom-fid-mode=off -O2 -Wall -Wextra \

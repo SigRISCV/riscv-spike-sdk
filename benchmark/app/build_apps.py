@@ -41,6 +41,7 @@ def mode_flags(mode):
             "-march=rv64imafdc_zifencei_zicsr_xcrypdom0p1",
             "-mcrypdom", "-mcrypdom-spill=ptr-only",
             "-mcrypdom-protect-data=rand-only", "-mcrypdom-fid-mode=role",
+            "-mllvm", f"-crypdom-fid-bits={os.environ.get('CRYPDOM_FID_BITS', '3')}",
         ]
         return COMMON_CFLAGS + arch, COMMON_LDFLAGS + arch
 
